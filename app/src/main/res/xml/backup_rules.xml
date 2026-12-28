@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto Backup rules for Android 11 and earlier (android:fullBackupContent). Only the files listed
+    here are backed up. Everything else stays out, including the yt-dlp, Python, and FFmpeg runtime
+    (no_backup), the WorkManager database, caches, and temporary files, because they are large,
+    device specific, or downloaded again when needed. Keep this list the same as
+    data_extraction_rules.xml, which covers Android 12 and later.
+-->
+<full-backup-content>
+    <!-- Download options and folders, parallel downloads, and the link preview settings. -->
+    <include domain="sharedpref" path="download_settings.xml" />
+    <!-- The saved downloads list. -->
+    <include domain="file" path="download-history.json" />
+</full-backup-content>

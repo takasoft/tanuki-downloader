@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">たぬきダウンローダー</string>
+    <string name="app_menu">アプリのメニュー</string>
+    <string name="app_version">バージョン %1$s</string>
+    <string name="play">再生</string>
+    <string name="use_this_link">このリンクを使う</string>
+</resources>

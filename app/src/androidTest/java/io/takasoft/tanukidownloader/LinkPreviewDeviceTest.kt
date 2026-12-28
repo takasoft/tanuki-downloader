@@ -1,0 +1,396 @@
+package io.takasoft.tanukidownloader
+
+import android.app.Application
+import android.content.Context
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * The three "Link previews" settings: shared links, pasted links, and "Use this link" in the app's
+ * search. With a setting on, its links open a preview and never download by themselves. Only the
+ * preview's Download button queues the video, once. With it off, a link queues exactly one job at once. Everything is served offline by [FixtureServer]. The app's own
+ * download history and download settings are kept and put back.
+ */
+@RunWith(AndroidJUnit4::class)
+class LinkPreviewDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+
+    @get:Rule val artifacts = FailureArtifacts(instrumentation)
+    private val historyFile = File(context.filesDir, DownloadHistory.FILE_NAME)
+    private val store = ViewModelStore()
+    private lateinit var server: FixtureServer
+    private var originalHistory: ByteArray? = null
+    private val settings = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    private var originalSettings: Map<String, *> = emptyMap<String, Any>()
+
+    @Before fun setUp() {
+        originalHistory = historyFile.takeIf { it.isFile }?.readBytes()
+        originalSettings = settings.all.toMap()
+        server = FixtureServer()
+        TestHooks.previewBase = server.url("")
+        server.redirectVideos()
+    }
+
+    @After fun tearDown() {
+        instrumentation.runOnMainSync { store.clear() }
+        TestHooks.previewBase = null
+        TestHooks.videoSource = null
+        TestHooks.playlistJson = null
+        server.close()
+        Thread.sleep(500)
+        originalHistory?.let { historyFile.writeBytes(it) } ?: historyFile.delete()
+        settings.edit().clear().apply {
+            for ((key, value) in originalSettings) when (value) {
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is String -> putString(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+            }
+        }.commit()
+    }
+
+    @Test
+    fun pastedAndSharedLinksOpenAPreviewAndDownloadNothing() = runBlocking<Unit> {
+        val id = Fixtures.videoId()
+        val title = "Preview ${Fixtures.tag()}"
+        server.previewPages(id, title, "Fixture channel")
+        val media = File(context.cacheDir, "preview-$id.mp4").apply { writeBytes(ByteArray(16)) }
+        server.watchPage(id, title, media)
+        val vm = newViewModel()
+        instrumentation.runOnMainSync { vm.setPreviewShared(true); vm.setPreviewPasted(true) }
+        val before = vm.state.value.downloads.size
+
+        // A paste arrives as one edit and opens the preview straight away.
+        instrumentation.runOnMainSync { vm.editUrl("https://www.youtube.com/watch?v=$id") }
+        assertEquals(id, vm.state.value.preview?.videoId)
+        val loaded = waitFor { vm.state.value.preview?.takeIf { !it.loadingDetails } }
+        assertEquals(title, loaded.title)
+        assertEquals("Fixture channel", loaded.channel)
+        assertEquals("2026-01-01", loaded.uploadDate)
+        assertNull(loaded.error)
+        assertTrue(server.requests().any { it.path == "/oembed" })
+
+        // Cancel closes it and queues nothing.
+        instrumentation.runOnMainSync { vm.dismissLinkPreview() }
+        assertNull(vm.state.value.preview)
+        assertEquals("", vm.state.value.url)
+
+        // A share with extra words opens the same preview. Sharing it again keeps that one preview.
+        instrumentation.runOnMainSync { vm.receiveShared("Watch this https://youtu.be/$id?si=share") }
+        val shared = waitFor { vm.state.value.preview?.takeIf { !it.loadingDetails } }
+        assertEquals(title, shared.title)
+        val requests = server.requests().size
+        instrumentation.runOnMainSync { vm.receiveShared("Watch this https://youtu.be/$id?si=share") }
+        assertEquals(id, vm.state.value.preview?.videoId)
+        assertEquals(title, vm.state.value.preview?.title)
+        Thread.sleep(500)
+        assertEquals("A repeated share must not load the video again", requests, server.requests().size)
+
+        assertEquals(before, vm.state.value.downloads.size)
+        instrumentation.runOnMainSync { vm.dismissLinkPreview() }
+        media.delete()
+    }
+
+    @Test
+    fun detailsThatFailStillLeaveDownloadAndItQueuesExactlyOne() = runBlocking<Unit> {
+        // Nothing is served for this video, as for a private or removed one.
+        val id = Fixtures.videoId()
+        val vm = newViewModel()
+        instrumentation.runOnMainSync { vm.setPreviewShared(true) }
+        val before = vm.state.value.downloads.size
+
+        instrumentation.runOnMainSync { vm.receiveShared("https://youtu.be/$id") }
+        val failed = waitFor { vm.state.value.preview?.takeIf { !it.loadingDetails } }
+        assertNotNull(failed.error)
+        assertNull(failed.title)
+        assertEquals(before, vm.state.value.downloads.size)
+
+        instrumentation.runOnMainSync { vm.downloadPreview() }
+        assertNull(vm.state.value.preview)
+        val queued = vm.state.value.downloads.filter { LinkParser.videoId(it.url) == id }
+        assertEquals(1, queued.size)
+        assertEquals(before + 1, vm.state.value.downloads.size)
+
+        // The download itself fails here too, and is removed so the history is unchanged.
+        waitFor(60_000) { vm.state.value.downloads.firstOrNull { it.id == queued.single().id && it.finished } }
+        instrumentation.runOnMainSync { vm.remove(queued.single().id) }
+    }
+
+    @Test
+    fun sharedVideoWithThePreviewOffQueuesOneJobAndLeavesTheOpenPreviewAlone() = runBlocking<Unit> {
+        // Nothing is served for the shared video, so its download fails and is removed afterwards.
+        val id = Fixtures.videoId()
+        val other = Fixtures.videoId()
+        server.previewPages(other, "Open preview ${Fixtures.tag()}", "Fixture channel")
+        val vm = newViewModel()
+        instrumentation.runOnMainSync {
+            vm.setPreviewShared(false)
+            vm.setPreviewPasted(true)
+            vm.setKind(MediaKind.VIDEO)
+            vm.setVideoQuality(VideoQuality.P720)
+            // Another link's preview is open, with a custom title and overwrite on.
+            vm.editUrl("https://www.youtube.com/watch?v=$other")
+            vm.setTitle("Custom title")
+            vm.setOverwrite(true)
+        }
+        assertEquals(other, vm.state.value.preview?.videoId)
+        val before = vm.state.value.downloads.size
+
+        instrumentation.runOnMainSync { vm.receiveShared("Watch this https://youtu.be/$id?si=share") }
+        val first = vm.state.value
+        val job = first.downloads.single { LinkParser.videoId(it.url) == id }
+        assertEquals(before + 1, first.downloads.size)
+        assertEquals(StartedDownload(job.id, LinkSource.SHARED), first.started)
+        // The saved format and quality, never the box's overwrite or title.
+        assertEquals(MediaKind.VIDEO, job.kind)
+        assertEquals(VideoQuality.P720, job.videoQuality)
+        val request = checkNotNull(job.request)
+        assertFalse(request.options.overwrite)
+        assertNull(request.sources.single().title)
+        assertEquals(first.folders.relativePath(MediaKind.VIDEO), request.options.relativePath)
+        // The open preview and the box are untouched.
+        assertEquals(other, first.preview?.videoId)
+        assertEquals("https://www.youtube.com/watch?v=$other", first.url)
+        assertEquals("Custom title", first.title)
+        assertTrue(first.overwrite)
+
+        // The same share delivered again adds nothing and says so.
+        instrumentation.runOnMainSync { vm.receiveShared("Watch this https://youtu.be/$id?si=share") }
+        assertEquals(before + 1, vm.state.value.downloads.size)
+        assertEquals(StartedDownload(job.id, LinkSource.SHARED, alreadyQueued = true), vm.state.value.started)
+
+        instrumentation.runOnMainSync { vm.dismissLinkPreview() }
+        waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
+        instrumentation.runOnMainSync { vm.remove(job.id) }
+        assertNull(vm.state.value.started)
+    }
+
+    @Test
+    fun pastedVideoWithThePreviewOffStartsAtOnceButTypingDoesNot() = runBlocking<Unit> {
+        val id = Fixtures.videoId()
+        val vm = newViewModel()
+        instrumentation.runOnMainSync {
+            vm.setPreviewPasted(false)
+            vm.setKind(MediaKind.AUDIO)
+        }
+        val before = vm.state.value.downloads.size
+        val link = "https://youtu.be/$id"
+
+        // Typing the link one character at a time never starts anything.
+        instrumentation.runOnMainSync { link.indices.forEach { vm.editUrl(link.substring(0, it + 1)) } }
+        assertEquals(before, vm.state.value.downloads.size)
+        assertNull(vm.state.value.preview)
+        instrumentation.runOnMainSync { vm.editUrl("") }
+
+        // A paste starts the download with no preview, and the box clears for the next link.
+        instrumentation.runOnMainSync { vm.editUrl(link) }
+        val state = vm.state.value
+        assertNull(state.preview)
+        assertEquals("", state.url)
+        val job = state.downloads.single { LinkParser.videoId(it.url) == id }
+        assertEquals(before + 1, state.downloads.size)
+        assertEquals(MediaKind.AUDIO, job.kind)
+        assertEquals(StartedDownload(job.id, LinkSource.PASTED), state.started)
+
+        // Pasting it again while it waits adds nothing.
+        instrumentation.runOnMainSync { vm.editUrl(link) }
+        assertEquals(before + 1, vm.state.value.downloads.size)
+        assertEquals(StartedDownload(job.id, LinkSource.PASTED, alreadyQueued = true), vm.state.value.started)
+
+        waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
+        instrumentation.runOnMainSync { vm.remove(job.id) }
+    }
+
+    @Test
+    fun sharedPlaylistOpensItsReviewWithEitherSetting() = runBlocking<Unit> {
+        val listId = "PLshare${Fixtures.tag()}"
+        val ids = List(2) { Fixtures.videoId() }
+        TestHooks.playlistJson = { _, _ ->
+            JSONObject().put("_type", "playlist").put("id", listId).put("title", "Shared list").put("entries", JSONArray(
+                ids.map { JSONObject().put("_type", "url").put("id", it).put("title", "Song $it").put("url", "https://www.youtube.com/watch?v=$it") },
+            )).toString()
+        }
+        val vm = newViewModel()
+        val before = vm.state.value.downloads.size
+        for (preview in listOf(false, true)) {
+            instrumentation.runOnMainSync { vm.setPreviewShared(preview) }
+            instrumentation.runOnMainSync { vm.receiveShared("https://www.youtube.com/playlist?list=$listId&si=share") }
+            val playlist = waitFor { vm.state.value.playlist }
+            assertEquals(ids.size, playlist.entries.size)
+            assertEquals(before, vm.state.value.downloads.size)
+            assertNull(vm.state.value.started)
+            instrumentation.runOnMainSync { vm.dismissPlaylist() }
+        }
+    }
+
+    @Test
+    fun searchLinkWithThePreviewOffQueuesOneJobAndWithItOnOpensThePreview() = runBlocking<Unit> {
+        // Nothing is served for the picked video, so its download fails and is removed afterwards.
+        val id = Fixtures.videoId()
+        val vm = newViewModel()
+        instrumentation.runOnMainSync {
+            vm.setPreviewSearch(false)
+            vm.setPreviewShared(true)
+            vm.setPreviewPasted(true)
+            vm.setKind(MediaKind.AUDIO)
+            vm.setTitle("Leftover title")
+            vm.setOverwrite(true)
+        }
+        val before = vm.state.value.downloads.size
+        val link = "https://www.youtube.com/watch?v=$id"
+
+        instrumentation.runOnMainSync { vm.useLink(link) }
+        val first = vm.state.value
+        val job = first.downloads.single { LinkParser.videoId(it.url) == id }
+        assertEquals(before + 1, first.downloads.size)
+        assertEquals(StartedDownload(job.id, LinkSource.SEARCH), first.started)
+        assertNull(first.preview)
+        assertEquals(MediaKind.AUDIO, job.kind)
+        val request = checkNotNull(job.request)
+        assertFalse(request.options.overwrite)
+        assertNull(request.sources.single().title)
+        assertEquals(first.folders.relativePath(MediaKind.AUDIO), request.options.relativePath)
+
+        // The same intent delivered again adds nothing.
+        instrumentation.runOnMainSync { vm.useLink(link) }
+        assertEquals(before + 1, vm.state.value.downloads.size)
+        assertEquals(StartedDownload(job.id, LinkSource.SEARCH, alreadyQueued = true), vm.state.value.started)
+        waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
+        instrumentation.runOnMainSync { vm.remove(job.id); vm.dismissStarted() }
+
+        // With the search setting on, the link opens its preview and queues nothing.
+        val other = Fixtures.videoId()
+        server.previewPages(other, "Search preview ${Fixtures.tag()}", "Fixture channel")
+        instrumentation.runOnMainSync { vm.setPreviewSearch(true); vm.useLink("https://www.youtube.com/watch?v=$other") }
+        assertEquals(other, vm.state.value.preview?.videoId)
+        assertNull(vm.state.value.started)
+        assertEquals(before, vm.state.value.downloads.size)
+        instrumentation.runOnMainSync { vm.dismissLinkPreview() }
+    }
+
+    @Test
+    fun searchPlaylistOpensItsReviewWithEitherSetting() = runBlocking<Unit> {
+        val listId = "PLsearch${Fixtures.tag()}"
+        val ids = List(2) { Fixtures.videoId() }
+        TestHooks.playlistJson = { _, _ ->
+            JSONObject().put("_type", "playlist").put("id", listId).put("title", "Search list").put("entries", JSONArray(
+                ids.map { JSONObject().put("_type", "url").put("id", it).put("title", "Song $it").put("url", "https://www.youtube.com/watch?v=$it") },
+            )).toString()
+        }
+        val vm = newViewModel()
+        val before = vm.state.value.downloads.size
+        for (preview in listOf(false, true)) {
+            instrumentation.runOnMainSync { vm.setPreviewSearch(preview) }
+            instrumentation.runOnMainSync { vm.useLink("https://www.youtube.com/playlist?list=$listId") }
+            val playlist = waitFor { vm.state.value.playlist }
+            assertEquals(ids.size, playlist.entries.size)
+            assertEquals(before, vm.state.value.downloads.size)
+            assertNull(vm.state.value.started)
+            instrumentation.runOnMainSync { vm.dismissPlaylist() }
+        }
+    }
+
+    /**
+     * Each of the three settings changes only its own path. For every setting in both positions, with
+     * the other two set the opposite way, a share, a paste, and "Use this link" each do what their own
+     * setting says.
+     */
+    @Test
+    fun eachPreviewSettingOnlyChangesItsOwnPath() = runBlocking<Unit> {
+        val vm = newViewModel()
+        instrumentation.runOnMainSync { vm.setKind(MediaKind.AUDIO) }
+        val sources = LinkSource.entries
+        for (changed in sources) for (value in listOf(true, false)) {
+            val wanted = sources.associateWith { if (it == changed) value else !value }
+            instrumentation.runOnMainSync {
+                vm.setPreviewShared(wanted.getValue(LinkSource.SHARED))
+                vm.setPreviewPasted(wanted.getValue(LinkSource.PASTED))
+                vm.setPreviewSearch(wanted.getValue(LinkSource.SEARCH))
+            }
+            assertEquals(wanted.getValue(LinkSource.SHARED), vm.state.value.previewShared)
+            assertEquals(wanted.getValue(LinkSource.PASTED), vm.state.value.previewPasted)
+            assertEquals(wanted.getValue(LinkSource.SEARCH), vm.state.value.previewSearch)
+            for (source in sources) {
+                // Nothing is served for these videos, so previews show an error and downloads fail.
+                val id = Fixtures.videoId()
+                val link = "https://youtu.be/$id"
+                val before = vm.state.value.downloads.size
+                instrumentation.runOnMainSync {
+                    when (source) {
+                        LinkSource.SHARED -> vm.receiveShared(link)
+                        LinkSource.PASTED -> vm.editUrl(link)
+                        LinkSource.SEARCH -> vm.useLink(link)
+                    }
+                }
+                val state = vm.state.value
+                val message = "$source with $changed set to $value"
+                if (wanted.getValue(source)) {
+                    assertEquals(message, id, state.preview?.videoId)
+                    assertEquals(message, before, state.downloads.size)
+                    instrumentation.runOnMainSync { vm.dismissLinkPreview() }
+                } else {
+                    assertNull(message, state.preview)
+                    val job = state.downloads.single { LinkParser.videoId(it.url) == id }
+                    assertEquals(message, StartedDownload(job.id, source), state.started)
+                    waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
+                    instrumentation.runOnMainSync { vm.remove(job.id); vm.dismissStarted() }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun allThreePreviewSettingsAreSavedForTheNextStart() = runBlocking<Unit> {
+        // A fresh install uses the defaults: shares and search links download at once, pastes open a preview.
+        settings.edit().remove(DownloadViewModel.PREVIEW_SHARED).remove(DownloadViewModel.PREVIEW_PASTED)
+            .remove(DownloadViewModel.PREVIEW_SEARCH).commit()
+        var vm = newViewModel()
+        assertFalse(vm.state.value.previewShared)
+        assertTrue(vm.state.value.previewPasted)
+        assertFalse(vm.state.value.previewSearch)
+
+        instrumentation.runOnMainSync { vm.setPreviewShared(true); vm.setPreviewPasted(false); vm.setPreviewSearch(true) }
+        instrumentation.runOnMainSync { store.clear() }
+        vm = newViewModel()
+        assertTrue(vm.state.value.previewShared)
+        assertFalse(vm.state.value.previewPasted)
+        assertTrue(vm.state.value.previewSearch)
+    }
+
+    private suspend fun newViewModel(): DownloadViewModel {
+        var vm: DownloadViewModel? = null
+        instrumentation.runOnMainSync {
+            val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application)
+            vm = ViewModelProvider(store, factory)[DownloadViewModel::class.java]
+        }
+        return checkNotNull(vm).also { withTimeout(10_000) { it.historyLoaded.await() } }
+    }
+
+    private fun <T : Any> waitFor(timeoutMs: Long = 60_000, read: () -> T?): T {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            read()?.let { return it }
+            Thread.sleep(100)
+        }
+        return checkNotNull(read()) { "timed out" }
+    }
+}

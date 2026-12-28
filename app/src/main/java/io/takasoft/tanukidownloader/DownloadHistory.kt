@@ -1,0 +1,289 @@
+package io.takasoft.tanukidownloader
+
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/**
+ * One download queue entry as saved in `files/download-history.json`. It mirrors [DownloadItem]
+ * without live progress, and keeps the saved file as plain strings, so JVM tests can use it.
+ */
+internal data class DownloadRecord(
+    val id: String,
+    val url: String,
+    val kind: MediaKind,
+    val videoQuality: VideoQuality,
+    val itemCount: Int,
+    val title: String?,
+    val request: DownloadRequest?,
+    val phase: Phase,
+    val status: String,
+    val error: String?,
+    val errorDetail: String?,
+    val file: SavedFileRecord?,
+    val fileMissing: Boolean,
+    val savedCount: Int,
+    val skippedCount: Int,
+    val failedCount: Int,
+    /** Epoch milliseconds when the item was queued, and when it finished, failed, or stopped. */
+    val createdAt: Long,
+    val finishedAt: Long?,
+    val errorStep: FailedStep? = null,
+)
+
+/** The fields of [MediaStoreSaver.Saved], with the content URI as a string. */
+internal data class SavedFileRecord(
+    val uri: String,
+    val displayName: String,
+    val mimeType: String,
+    val location: String,
+    val kind: MediaKind,
+    val title: String?,
+    val artist: String?,
+    val album: String?,
+    val resolution: String?,
+)
+
+/**
+ * The download history format and the rules for bringing it back after the app restarts.
+ *
+ * The file is one JSON object, `{"version": 1, "items": [...]}`, oldest item first. Newer app
+ * versions may add fields, which older versions ignore. A change that older versions can't read
+ * safely must raise [VERSION].
+ */
+internal object DownloadHistory {
+    const val VERSION = 1
+    const val FILE_NAME = "download-history.json"
+
+    /** Phases of work that only exists while the app runs. They are never restored as running. */
+    private val ACTIVE = setOf(Phase.Queued, Phase.Preparing, Phase.Downloading, Phase.Processing, Phase.Saving,
+        Phase.Cancelling)
+
+    fun encode(records: List<DownloadRecord>): String = JSONObject()
+        .put("version", VERSION)
+        .put("items", JSONArray().apply { records.forEach { put(it.toJson()) } })
+        .toString()
+
+    /** Reads a history file. Throws [JSONException] when the text is not a history this app understands. */
+    fun decode(text: String): List<DownloadRecord> {
+        val json = JSONObject(text)
+        val version = json.optInt("version", 0)
+        // Later formats only add fields, so they are read as far as this version understands them.
+        if (version < 1) throw JSONException("Unsupported download history version $version")
+        val items = json.optJSONArray("items") ?: return emptyList()
+        // A single bad entry is dropped rather than losing the whole history.
+        return (0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let { item -> runCatching { item.toRecord() }.getOrNull() }
+        }
+    }
+
+    /**
+     * What an item looks like when the app starts again. Work that was waiting or running stopped
+     * with the app, so it comes back as interrupted, ready to retry, and never restarts by itself.
+     */
+    fun restored(record: DownloadRecord): DownloadRecord = when {
+        record.phase == Phase.Cancelling -> record.copy(phase = Phase.Cancelled,
+            status = stoppedStatus("Cancelled", record), finishedAt = record.finishedAt ?: record.createdAt)
+        record.phase in ACTIVE -> record.copy(phase = Phase.Interrupted, status = stoppedStatus("Interrupted", record))
+        else -> record
+    }
+
+    private fun stoppedStatus(word: String, record: DownloadRecord) =
+        if (record.savedCount == 0) word else "$word. Saved ${record.savedCount} of ${record.itemCount}."
+
+    /** Keeps work that is still waiting or running. Everything else, including interrupted items, is history. */
+    fun clearFinished(items: List<DownloadItem>): List<DownloadItem> = items.filterNot { it.finished }
+
+    /**
+     * True when two queue lists would be saved the same way. Progress and the running status line
+     * change many times a second and are not saved, so they don't cause writes. Unchanged items
+     * are the same objects, so this is cheap even for a long history.
+     */
+    fun samePersisted(a: List<DownloadItem>, b: List<DownloadItem>): Boolean =
+        a.size == b.size && a.indices.all { a[it] === b[it] || persisted(a[it]) == persisted(b[it]) }
+
+    private fun persisted(item: DownloadItem) =
+        item.copy(progress = -1f, status = if (item.phase in ACTIVE) "" else item.status)
+
+    private fun DownloadRecord.toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("url", url)
+        .put("kind", kind.name)
+        .put("videoQuality", videoQuality.name)
+        .put("itemCount", itemCount)
+        .putOpt("title", title)
+        .putOpt("request", request?.toJson())
+        // Running work keeps no status line. It is rebuilt by [restored].
+        .put("phase", phase.name)
+        .put("status", if (phase in ACTIVE) "" else status)
+        .putOpt("error", error)
+        .putOpt("errorDetail", errorDetail)
+        .putOpt("errorStep", errorStep?.name)
+        .putOpt("file", file?.toJson())
+        .put("fileMissing", fileMissing)
+        .put("savedCount", savedCount)
+        .put("skippedCount", skippedCount)
+        .put("failedCount", failedCount)
+        .put("createdAt", createdAt)
+        .putOpt("finishedAt", finishedAt)
+
+    private fun JSONObject.toRecord(): DownloadRecord {
+        val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
+        return DownloadRecord(
+            id = getString("id"),
+            url = getString("url"),
+            kind = kind,
+            videoQuality = enumValue<VideoQuality>(optString("videoQuality")) ?: VideoQuality.AUTO,
+            itemCount = optInt("itemCount", 1).coerceAtLeast(1),
+            title = text("title"),
+            request = optJSONObject("request")?.let { runCatching { it.toRequest(kind) }.getOrNull() },
+            // A phase from a newer version is shown as interrupted, which is always safe to retry or remove.
+            phase = enumValue<Phase>(optString("phase")) ?: Phase.Interrupted,
+            status = optString("status"),
+            error = text("error"),
+            errorDetail = text("errorDetail"),
+            file = optJSONObject("file")?.let { runCatching { it.toFile() }.getOrNull() },
+            fileMissing = optBoolean("fileMissing"),
+            savedCount = optInt("savedCount"),
+            skippedCount = optInt("skippedCount"),
+            failedCount = optInt("failedCount"),
+            createdAt = optLong("createdAt"),
+            finishedAt = if (has("finishedAt") && !isNull("finishedAt")) getLong("finishedAt") else null,
+            errorStep = enumValue<FailedStep>(text("errorStep")),
+        )
+    }
+
+    private fun DownloadRequest.toJson(): JSONObject = JSONObject()
+        .put("sources", JSONArray().apply {
+            sources.forEach {
+                put(JSONObject().put("url", it.url).putOpt("title", it.title).putOpt("artist", it.artist)
+                    .putOpt("album", it.album).putOpt("position", it.position))
+            }
+        })
+        .put("videoQuality", options.quality.name)
+        .put("overwrite", options.overwrite)
+        .put("relativePath", options.relativePath)
+        .putOpt("playlistTitle", options.playlistTitle)
+
+    private fun JSONObject.toRequest(kind: MediaKind): DownloadRequest {
+        val list = getJSONArray("sources")
+        val sources = (0 until list.length()).map { index ->
+            val source = list.getJSONObject(index)
+            DownloadSource(source.getString("url"), source.text("title"), source.text("artist"), source.text("album"),
+                source.optInt("position", 0).takeIf { it > 0 })
+        }
+        if (sources.isEmpty()) throw JSONException("No sources")
+        return DownloadRequest(sources, DownloadOptions(
+            kind = kind,
+            quality = enumValue<VideoQuality>(optString("videoQuality")) ?: VideoQuality.AUTO,
+            overwrite = optBoolean("overwrite"),
+            relativePath = getString("relativePath"),
+            playlistTitle = text("playlistTitle"),
+        ))
+    }
+
+    private fun SavedFileRecord.toJson(): JSONObject = JSONObject()
+        .put("uri", uri)
+        .put("displayName", displayName)
+        .put("mimeType", mimeType)
+        .put("location", location)
+        .put("kind", kind.name)
+        .putOpt("title", title)
+        .putOpt("artist", artist)
+        .putOpt("album", album)
+        .putOpt("resolution", resolution)
+
+    private fun JSONObject.toFile(): SavedFileRecord =
+        SavedFileRecord(
+            uri = getString("uri"),
+            displayName = getString("displayName"),
+            mimeType = getString("mimeType"),
+            location = getString("location"),
+            kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind"),
+            title = text("title"),
+            artist = text("artist"),
+            album = text("album"),
+            resolution = text("resolution"),
+        )
+
+    /** An optional string. org.json's optString turns a missing value into "" and null into "null". */
+    private fun JSONObject.text(name: String): String? = if (has(name) && !isNull(name)) getString(name) else null
+
+    private inline fun <reified T : Enum<T>> enumValue(name: String?): T? =
+        enumValues<T>().firstOrNull { it.name == name }
+}
+
+/**
+ * Reads and writes the history file. Each write goes to a temporary file that is flushed to disk
+ * and then renamed over the old one, so a crash or a killed process leaves either the old or the
+ * new history, never half of one. Callers write from one coroutine at a time.
+ */
+internal class DownloadHistoryStore(private val file: File) {
+    /**
+     * Saved records as they should appear after a restart. A missing file is an empty history.
+     * A file that can't be read is moved aside to `<name>.bad` rather than overwritten later.
+     */
+    fun read(): List<DownloadRecord> {
+        if (!file.isFile) return emptyList()
+        return try {
+            DownloadHistory.decode(file.readText()).map(DownloadHistory::restored)
+        } catch (e: JSONException) {
+            setAside()
+            emptyList()
+        } catch (e: IOException) {
+            setAside()
+            emptyList()
+        }
+    }
+
+    @Throws(IOException::class)
+    fun write(records: List<DownloadRecord>) {
+        file.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) throw IOException("Could not create $it") }
+        val temporary = File(file.path + ".tmp")
+        FileOutputStream(temporary).use { out ->
+            out.write(DownloadHistory.encode(records).toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
+        try {
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
+            temporary.delete()
+            throw e
+        }
+    }
+
+    private fun setAside() {
+        val bad = File(file.path + ".bad")
+        bad.delete()
+        file.renameTo(bad)
+    }
+}
+
+internal fun DownloadItem.toRecord() = DownloadRecord(
+    id = id, url = url, kind = kind, videoQuality = videoQuality, itemCount = itemCount, title = title,
+    request = request, phase = phase, status = status, error = error, errorDetail = errorDetail,
+    file = saved?.let {
+        SavedFileRecord(it.uri.toString(), it.displayName, it.mimeType, it.location, it.kind, it.title, it.artist,
+            it.album, it.resolution)
+    },
+    fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
+    createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep,
+)
+
+internal fun DownloadRecord.toItem() = DownloadItem(
+    id = id, url = url, kind = kind, itemCount = itemCount, videoQuality = videoQuality, phase = phase,
+    status = status, error = error, errorDetail = errorDetail, errorStep = errorStep,
+    saved = file?.let {
+        MediaStoreSaver.Saved(Uri.parse(it.uri), it.displayName, it.mimeType, it.location, it.kind, it.title,
+            it.artist, it.album, it.resolution)
+    },
+    savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
+    request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt,
+)

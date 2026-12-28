@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tanuki Downloader</string>
+    <string name="app_menu">App menu</string>
+    <string name="app_version">Version %1$s</string>
+    <string name="play">Play</string>
+    <string name="use_this_link">Use this link</string>
+</resources>
