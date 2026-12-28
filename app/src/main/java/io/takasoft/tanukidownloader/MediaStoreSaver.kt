@@ -35,6 +35,8 @@ class MediaStoreSaver(private val context: Context) {
         val artist: String? = null,
         val album: String? = null,
         val resolution: String? = null,
+        val durationMs: Long? = null,
+        val sizeBytes: Long? = null,
     )
 
     @Throws(IOException::class)
@@ -96,7 +98,8 @@ class MediaStoreSaver(private val context: Context) {
         // Publishing scans the file, so the listed row carries its tagged title and artist.
         val saved = (if (visible) runCatching { findSaved(uri) }.getOrNull() else null)
             ?: readFileDetails(uri, kind) { row ->
-                Saved(uri, row.getString(0), mimeType, folder, kind, title = title, resolution = row.resolution())
+                Saved(uri, row.getString(0), mimeType, folder, kind, title = title, resolution = row.resolution(),
+                    sizeBytes = file.length())
             }
         Log.i(TAG, "read back $uri")
         try {
@@ -153,14 +156,19 @@ class MediaStoreSaver(private val context: Context) {
         }
     }
 
+    /** The newest of this app's own files of [kind] for each video ID, read with one query. */
+    internal fun byVideoId(kind: MediaKind): Map<String, Saved> = buildMap {
+        for (file in query(kind, null, null)) OutputFiles.videoIdFromName(file.displayName)?.let { putIfAbsent(it, file) }
+    }
+
     /** This app's own published files of [kind], newest first. */
     private fun query(kind: MediaKind, videoId: String?, fileUri: Uri?): List<Saved> {
         val collection = collection(kind)
         val columns = arrayOf(MediaColumns._ID, MediaColumns.DISPLAY_NAME, MediaColumns.MIME_TYPE,
-            MediaColumns.TITLE, MediaColumns.RELATIVE_PATH)
+            MediaColumns.TITLE, MediaColumns.RELATIVE_PATH, MediaColumns.DURATION, MediaColumns.SIZE)
         val projection = when (kind) {
             MediaKind.AUDIO -> columns + arrayOf(MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM)
-            MediaKind.VIDEO -> columns + resolutionColumns
+            MediaKind.VIDEO -> columns + arrayOf(MediaStore.Video.Media.ARTIST) + resolutionColumns
         }
         val selection = "${MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaColumns.IS_PENDING} = 0" +
             if (videoId == null) "" else " AND ${MediaColumns.DISPLAY_NAME} LIKE ?"
@@ -172,10 +180,10 @@ class MediaStoreSaver(private val context: Context) {
                 while (it.moveToNext()) {
                     val uri = ContentUris.withAppendedId(collection, it.getLong(0))
                     val folder = it.getString(4).orEmpty().trimEnd('/')
-                    val artist = if (kind == MediaKind.AUDIO) knownTag(it.getString(5)) else null
-                    val album = if (kind == MediaKind.AUDIO) knownTag(it.getString(6)) else null
+                    val artist = knownTag(it.getString(7))
+                    val album = if (kind == MediaKind.AUDIO) knownTag(it.getString(8)) else null
                     add(Saved(uri, it.getString(1), it.getString(2), folder, kind, it.getString(3), artist, album,
-                        it.resolution()))
+                        it.resolution(), it.getLong(5).takeIf { ms -> ms > 0 }, it.getLong(6).takeIf { size -> size > 0 }))
                 }
             }
         }

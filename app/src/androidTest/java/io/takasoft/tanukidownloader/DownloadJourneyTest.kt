@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.media.MediaMetadataRetriever
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -68,8 +67,11 @@ class DownloadJourneyTest : Journey() {
         assertEquals("My Artist $tag", tags["artist"])
         assertEquals("わたしのアルバム $tag", tags["album"])
         assertNotNull("the thumbnail should be the cover art", coverOf(saved.uri))
-        ui.scrollTo(saved.displayName)
-        ui.scrollTo("Saved to Music/${SaveFolders.DEFAULT_SUBFOLDER}")
+        ui.scrollTo("My Title $tag")
+        ui.scrollTo("My Artist $tag")
+        ui.clickAfterScrolling("Show details")
+        ui.scrollTo("File: ${saved.displayName}")
+        ui.scrollTo("Folder: Music/${SaveFolders.DEFAULT_SUBFOLDER}")
     }
 
     /**
@@ -96,8 +98,7 @@ class DownloadJourneyTest : Journey() {
             val asked = server.requests().map { it.path }
             assertTrue("$asked", "/hls/$videoId/360.ts" in asked)
             assertFalse("$asked", "/hls/$videoId/720.ts" in asked)
-            hideStarted()
-            ui.scrollTo("Saved resolution: 640 × 360")
+            scrollToText(Regex(" · 360p$"))
 
             ui.clickAfterScrolling("Play")
             pickPlayer("Test player B", "Just once")
@@ -113,11 +114,10 @@ class DownloadJourneyTest : Journey() {
             checkHandedOver(video, "android.intent.action.SEND", SECOND_PLAYER)
 
             ui.clickAfterScrolling("Clear finished")
-            ui.waitUntilGone("Saved resolution: 640 × 360")
+            ui.waitUntilGone("Download queue")
             ui.select("Audio (M4A)")
             share("https://youtu.be/$songId")
             val song = awaitSaved(MediaKind.AUDIO, songId)
-            hideStarted()
             ui.clickAfterScrolling("Play")
             pickPlayer("Test player B", "Always")
             checkHandedOver(song, "android.intent.action.VIEW", SECOND_PLAYER)
@@ -150,21 +150,15 @@ class DownloadJourneyTest : Journey() {
         ui.select("Audio (M4A)")
         share("https://youtu.be/$id")
         val saved = awaitSaved(MediaKind.AUDIO, id)
-        hideStarted()
         instrumentation.addMonitor(monitor)
         try {
             ui.clickAfterScrolling("Play")
-            // Android draws toasts outside the app, and test images don't draw them at all, so this asks
-            // Android which message the app is showing.
-            ui.waitFor("the message that no app can open it") {
-                Unit.takeIf { "No app on this phone can open this file" in shell("dumpsys notification") }
-            }
+            awaitToast("No app on this phone can open this file")
         } finally {
             instrumentation.removeMonitor(monitor)
         }
         val request = requests.single()
         assertNull("Play must not name an app", request.`package` ?: request.component)
-        ui.scrollTo("Saved to Music/${SaveFolders.DEFAULT_SUBFOLDER}")
         ui.scrollTo("Play")
         assertEquals(saved.uri, store.findSaved(MediaKind.AUDIO, id).single().uri)
     }
@@ -224,7 +218,6 @@ class DownloadJourneyTest : Journey() {
                 share("https://youtu.be/$id")
                 ui.waitFor("the $id download to run", timeoutMs = 90_000) { Unit.takeIf { id in mediaAsked(ids) } }
             }
-            hideStarted()
             assertEquals(3, workFolders().size)
             val button = generateSequence(inRow(cancelled) { it == "Cancel" }) { it.parent }.first { it.isClickable }
             assertTrue(button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
@@ -264,7 +257,6 @@ class DownloadJourneyTest : Journey() {
         assertEquals(first.uri, store.findSaved(MediaKind.AUDIO, id).single().uri)
         assertArrayEquals(before, copyOf(first).readBytes())
 
-        hideStarted()
         ui.pasteLink("https://www.youtube.com/watch?v=$id")
         ui.findText(Regex("^Already saved as audio"), timeoutMs = 60_000)
         ui.clickAfterScrolling("Overwrite existing files")
@@ -380,6 +372,9 @@ class DownloadJourneyTest : Journey() {
 
     // ---- fixtures
 
+    /** The song titles of the served videos, which name their rows in the queue. */
+    private val titles = mutableMapOf<String, String>()
+
     /** Serves a song page and returns its video ID. With [release], the file stops halfway until that opens. */
     private fun song(title: String, release: CountDownLatch? = null): String {
         val id = Fixtures.videoId()
@@ -387,6 +382,7 @@ class DownloadJourneyTest : Journey() {
         server.watchPage(id, title, file)
         if (release != null) server.serve("/media/$id.m4a", FixtureServer.Response.held(file, "audio/mp4", release))
         created += MediaKind.AUDIO to id
+        titles[id] = title.substringAfter(" - ")
         return id
     }
 
@@ -398,12 +394,6 @@ class DownloadJourneyTest : Journey() {
     private fun mediaRequests(id: String) = server.requests().count { it.path == "/media/$id.m4a" }
 
     // ---- the queue on screen
-
-    /** Hides the card of a link that started without a preview, so only the queue shows the download. */
-    private fun hideStarted() {
-        ui.clickAfterScrolling("Hide")
-        ui.waitUntilGone("Hide")
-    }
 
     /** Waits until nothing is downloading. The history file is used, because rows can be off screen. */
     private fun awaitQueueEnd() {
@@ -418,8 +408,10 @@ class DownloadJourneyTest : Journey() {
         ui.waitFor("the row of $id", timeoutMs = 30_000) {
             val all = ui.nodes()
             val shown = all.filter { it.isVisibleToUser && it.text != null }
-            val starts = shown.filter { !it.isEditable && ROW_START.containsMatchIn(it.text) }
-            val from = starts.firstOrNull { id in it.text }?.let(::top)
+            // A row starts with its link until yt-dlp reports the title.
+            fun names(node: AccessibilityNodeInfo, video: String, title: String) = video in node.text || node.text.endsWith(title)
+            val starts = shown.filter { node -> !node.isEditable && titles.any { (video, title) -> names(node, video, title) } }
+            val from = starts.firstOrNull { names(it, id, titles.getValue(id)) }?.let(::top)
             val until = starts.map(::top).filter { from != null && it > from }.minOrNull() ?: Int.MAX_VALUE
             from?.let { shown.firstOrNull { node -> top(node) in from until until && matches(node.text.toString()) } }
                 ?: run {
@@ -479,10 +471,6 @@ class DownloadJourneyTest : Journey() {
         shell("pm clear-package-preferred-activities ${instrumentation.context.packageName}")
     }
 
-    private fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().decodeToString() }
-
     // ---- files
 
     private fun copyOf(saved: MediaStoreSaver.Saved): File =
@@ -507,7 +495,5 @@ class DownloadJourneyTest : Journey() {
         val PLAYERS = listOf("Test player A", "Test player B")
         const val FIRST_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer"
         const val SECOND_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer\$Second"
-        /** A row is named by its link until the file is saved, then by the file name. */
-        val ROW_START = Regex("""^https://www\.youtube\.com/watch\?v=|\[g[0-9a-f]{10}]\.(m4a|mp4)$""")
     }
 }

@@ -2,6 +2,8 @@ package io.takasoft.tanukidownloader
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
+import android.text.format.Formatter
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -62,18 +64,20 @@ data class UiState(
     val previewPasted: Boolean = DownloadViewModel.DEFAULT_PREVIEW_PASTED,
     /** Whether a single video picked with "Use this link" in the app's search opens a preview. Off: it starts at once. */
     val previewSearch: Boolean = DownloadViewModel.DEFAULT_PREVIEW_SEARCH,
-    /** The download a link started without a preview, shown under the link box with its format and Cancel. */
-    val started: StartedDownload? = null,
+    /** Where the link in the box came from. Its download keeps this, with or without a preview. */
+    val linkSource: LinkSource = LinkSource.PASTED,
+    /** A link that just joined the queue, until the screen has shown it. */
+    val queueEvent: QueueEvent? = null,
 )
 
-/** Where a link came from. Each source has its own preview setting. */
+/** Where a link came from. Each source has its own preview setting, and the queue shows it. Saved by name in the history. */
 enum class LinkSource { SHARED, PASTED, SEARCH }
 
 /**
- * A download that a link started without a preview. [alreadyQueued] means the same video was already
- * waiting or downloading in that format, so [id] is that earlier item and nothing new was added.
+ * Tells the screen which queue entry a link led to. [alreadyQueued] means the same video was already
+ * waiting or downloading in that format, so [itemId] is that earlier entry and nothing new was added.
  */
-data class StartedDownload(val id: String, val source: LinkSource, val alreadyQueued: Boolean = false)
+data class QueueEvent(val itemId: String, val source: LinkSource, val alreadyQueued: Boolean = false)
 
 data class DownloadItem(
     val id: String,
@@ -101,6 +105,17 @@ data class DownloadItem(
     /** Epoch milliseconds. */
     val createdAt: Long = 0,
     val finishedAt: Long? = null,
+    /** Null for entries saved by the first release, which didn't keep it. */
+    val source: LinkSource? = null,
+    /** The title and channel of a single video, as the preview or the download itself reported them. */
+    val pageTitle: String? = null,
+    val channel: String? = null,
+    /** A single video's reported length, or the total length of a playlist's saved files. */
+    val durationMs: Long? = null,
+    /** The total size of a playlist's saved files. A single video's size is in [saved]. */
+    val sizeBytes: Long? = null,
+    /** The saved file of a playlist's first video. It is looked up again at each start, not saved. */
+    val coverFile: Uri? = null,
 ) {
     val finished: Boolean get() = phase == Phase.Done || phase == Phase.Failed || phase == Phase.Cancelled ||
         phase == Phase.Interrupted
@@ -109,6 +124,10 @@ data class DownloadItem(
     val canRemove: Boolean get() = finished || phase == Phase.Queued
     val canRetry: Boolean get() = request != null &&
         (phase == Phase.Failed || phase == Phase.Cancelled || phase == Phase.Interrupted)
+    /** The file whose own picture stands for this entry, if it is still on the phone. */
+    val thumbnailFile: Uri? get() = if (itemCount > 1) coverFile else saved?.uri?.takeUnless { fileMissing }
+    /** The video whose YouTube picture is used without a file: a playlist's first one. */
+    val thumbnailVideoId: String? get() = runCatching { LinkParser.videoId(request?.sources?.firstOrNull()?.url ?: url) }.getOrNull()
 }
 
 /** [Interrupted] items were waiting or running when the app last closed. They are never restarted by themselves. */
@@ -207,7 +226,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                     }
             }
             historyLoaded.complete(Unit)
-            checkSavedFiles(restored.mapNotNull { it.saved })
+            checkSavedFiles(restored)
             savedFilesChecked.complete(Unit)
         }
     }
@@ -215,11 +234,17 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Finds restored items' files again. After a restore on another phone or a reinstall, a file can
      * have a new MediaStore URI, or be gone. Items keep their place either way, marked when missing.
+     *
+     * This also fills in the length and size of items saved by the first release, which didn't keep
+     * them. MediaStore knows both, so no file is opened.
      */
-    private suspend fun checkSavedFiles(files: List<MediaStoreSaver.Saved>) {
-        if (files.isEmpty()) return
-        val found = try {
-            withContext(Dispatchers.IO) { store.locate(files) }
+    private suspend fun checkSavedFiles(restored: List<DownloadItem>) {
+        val files = restored.mapNotNull { it.saved }
+        val playlists = restored.filter { it.itemCount > 1 && it.savedCount + it.skippedCount > 0 }.associateBy { it.id }
+        val playlistKinds = playlists.values.map { it.kind }.distinct()
+        if (files.isEmpty() && playlistKinds.isEmpty()) return
+        val (found, byVideo) = try {
+            withContext(Dispatchers.IO) { store.locate(files) to playlistKinds.associateWith(store::byVideoId) }
         } catch (e: IOException) {
             Log.w(TAG, "could not check saved downloads", e)
             return
@@ -229,6 +254,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { state ->
             state.copy(downloads = state.downloads.map { item ->
+                if (item.id in playlists) return@map withPlaylistFiles(item, byVideo[item.kind].orEmpty())
                 val saved = item.saved ?: return@map item
                 if (saved !in found) return@map item
                 val current = found[saved]
@@ -237,6 +263,19 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A restored playlist with its first video's file, and with its totals when the history has none. */
+    private fun withPlaylistFiles(item: DownloadItem, files: Map<String, MediaStoreSaver.Saved>): DownloadItem {
+        val saved = item.request?.sources.orEmpty().map { source -> LinkParser.videoId(source.url)?.let(files::get) }
+        val cover = item.copy(coverFile = item.coverFile ?: saved.firstOrNull()?.uri)
+        if (item.durationMs != null || item.sizeBytes != null) return cover
+        return saved.filterNotNull().fold(cover, ::withFile)
+    }
+
+    /** Adds one saved file to a playlist's total length and size. */
+    private fun withFile(item: DownloadItem, file: MediaStoreSaver.Saved) = item.copy(
+        durationMs = listOfNotNull(item.durationMs, file.durationMs).takeIf { it.isNotEmpty() }?.sum(),
+        sizeBytes = listOfNotNull(item.sizeBytes, file.sizeBytes).takeIf { it.isNotEmpty() }?.sum())
+
     fun setUrl(url: String) {
         val current = _state.value
         if (url == current.url) return
@@ -244,8 +283,12 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         // Small edits that still point to the same video, such as an added space, keep its preview open.
         val keep = current.preview?.takeIf { it.videoId == singleVideoId(url) }
         if (keep == null) linkPreviewJob?.cancel()
+        // Editing around a shared link, or removing one of several, doesn't make it a pasted one.
+        val links = LinkParser.links(url)
+        val sameLinks = links.isNotEmpty() && LinkParser.links(current.url).containsAll(links)
         _state.update {
-            it.copy(url = url, title = "", artist = "", album = "", error = null, errorDetail = null, notice = null, playlist = null,
+            it.copy(url = url, linkSource = if (keep != null || sameLinks) it.linkSource else LinkSource.PASTED,
+                title = "", artist = "", album = "", error = null, errorDetail = null, notice = null, playlist = null,
                 overwrite = false, preview = keep)
         }
     }
@@ -297,8 +340,8 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(previewSearch = enabled) }
     }
 
-    /** Hides the card of a download that started without a preview. The download itself carries on. */
-    fun dismissStarted() = _state.update { it.copy(started = null) }
+    /** The screen has shown [event], so it isn't shown again. */
+    fun queueEventShown(event: QueueEvent) = _state.update { if (it.queueEvent == event) it.copy(queueEvent = null) else it }
 
     fun setKind(kind: MediaKind) {
         preferences.edit().putString(PREFERRED_KIND, kind.name).apply()
@@ -336,6 +379,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         if (links.size > 1) {
             // Keep every link, one per line, so the batch plan can explain rejected ones on Download.
             setUrl(links.joinToString("\n"))
+            _state.update { it.copy(linkSource = LinkSource.SHARED) }
             return
         }
         when (val result = LinkParser.parse(text)) {
@@ -365,6 +409,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
             downloadDirect(url, source)
         } else {
             setUrl(url)
+            _state.update { it.copy(linkSource = source) }
             openLink(preview = true)
         }
     }
@@ -381,7 +426,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 // A second paste of the same playlist must not reload a review that is already open.
                 link.isPlaylist -> if (current.playlist == null) loadPlaylist(link.url)
                 preview -> openPreview(link.url)
-                else -> downloadFromBox(link.url, started = true)
+                else -> downloadFromBox(link.url)
             }
         }
     }
@@ -442,15 +487,15 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     /** The preview's Download button. It works while details are still loading and after they failed. */
     fun downloadPreview() {
         val preview = _state.value.preview ?: return
-        downloadFromBox(preview.url, started = false)
+        downloadFromBox(preview.url, preview)
     }
 
     /**
      * Queues the box's video with the box's title, overwrite choice, and the saved format, quality, and
      * folder, then clears the box. A video already waiting or downloading in that format is not added
-     * again. [started] shows the job in the card under the link box, for links that skipped the preview.
+     * again. An open [preview] already knows the title, channel, and length.
      */
-    private fun downloadFromBox(url: String, started: Boolean) {
+    private fun downloadFromBox(url: String, preview: LinkPreview? = null) {
         val current = _state.value
         val queued = waitingItem(current, url)
         val title = current.title.trim().ifEmpty { null }
@@ -459,17 +504,14 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
             queued != null -> {
                 linkPreviewJob?.cancel()
                 _state.update {
-                    it.copy(url = "", title = "", artist = "", album = "", error = null, preview = null,
-                        notice = if (started) null else "That video is already in the queue.",
-                        started = if (started) StartedDownload(queued.id, LinkSource.PASTED, alreadyQueued = true) else it.started)
+                    it.copy(url = "", linkSource = LinkSource.PASTED, title = "", artist = "", album = "", error = null, preview = null,
+                        notice = null, queueEvent = QueueEvent(queued.id, current.linkSource, alreadyQueued = true))
                 }
             }
             error != null -> _state.update { it.copy(error = error) }
-            else -> {
-                val id = enqueue(url, listOf(DownloadSource(url, title, current.artist.trim().ifEmpty { null },
-                    current.album.trim().ifEmpty { null })), options(current))
-                if (started) _state.update { it.copy(started = StartedDownload(id, LinkSource.PASTED)) }
-            }
+            else -> enqueue(url, listOf(DownloadSource(url, title, current.artist.trim().ifEmpty { null },
+                current.album.trim().ifEmpty { null })), options(current),
+                PreviewDetails(preview?.title, preview?.channel, durationSeconds = preview?.durationSeconds))
         }
     }
 
@@ -482,13 +524,13 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     private fun downloadDirect(url: String, source: LinkSource) {
         val current = _state.value
         waitingItem(current, url)?.let { queued ->
-            _state.update { it.copy(started = StartedDownload(queued.id, source, alreadyQueued = true)) }
+            _state.update { it.copy(queueEvent = QueueEvent(queued.id, source, alreadyQueued = true)) }
             return
         }
         val options = DownloadOptions(current.kind, current.videoQuality, overwrite = false,
             relativePath = current.folders.relativePath(current.kind))
-        val id = enqueueItem(url, listOf(DownloadSource(url, null)), options)
-        _state.update { it.copy(started = StartedDownload(id, source)) }
+        val id = enqueueItem(url, listOf(DownloadSource(url, null)), options, source)
+        _state.update { it.copy(queueEvent = QueueEvent(id, source)) }
     }
 
     /** The single-video item for [url]'s video that is waiting or downloading in the current format, if any. */
@@ -503,7 +545,8 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissLinkPreview() {
         linkPreviewJob?.cancel()
         _state.update {
-            it.copy(url = "", title = "", artist = "", album = "", error = null, errorDetail = null, preview = null, overwrite = false)
+            it.copy(url = "", linkSource = LinkSource.PASTED, title = "", artist = "", album = "", error = null, errorDetail = null,
+                preview = null, overwrite = false)
         }
     }
 
@@ -558,23 +601,18 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         val item = _state.value.downloads.firstOrNull { it.id == id } ?: return
         if (!item.canRemove) return
         if (!item.finished) queue.cancel(id)
-        _state.update { state ->
-            state.copy(downloads = state.downloads.filterNot { it.id == id },
-                started = state.started?.takeIf { it.id != id })
-        }
+        _state.update { state -> state.copy(downloads = state.downloads.filterNot { it.id == id }) }
     }
 
-    fun clearFinished() = _state.update { state ->
-        val downloads = DownloadHistory.clearFinished(state.downloads)
-        state.copy(downloads = downloads, started = state.started?.takeIf { s -> downloads.any { it.id == s.id } })
-    }
+    fun clearFinished() = _state.update { it.copy(downloads = DownloadHistory.clearFinished(it.downloads)) }
 
     /** Queues a failed, cancelled, or interrupted item again as a new item, with the same videos and settings. */
     fun retry(id: String) {
         val item = _state.value.downloads.firstOrNull { it.id == id } ?: return
         val request = item.request?.takeIf { item.canRetry } ?: return
         _state.update { state -> state.copy(downloads = state.downloads.filterNot { it.id == id }) }
-        enqueueItem(item.url, request.sources, request.options)
+        enqueueItem(item.url, request.sources, request.options, item.source, if (item.itemCount > 1) PreviewDetails()
+            else PreviewDetails(item.pageTitle, item.channel, durationSeconds = item.durationMs?.div(1000)))
     }
 
     private fun startBatch(current: UiState) {
@@ -587,9 +625,9 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         }
         val options = options(current)
         // The custom title applies to one video only, so a batch keeps each video's own title.
-        plan.urls.forEach { url -> enqueueItem(url, listOf(DownloadSource(url, null)), options) }
+        plan.urls.forEach { url -> enqueueItem(url, listOf(DownloadSource(url, null)), options, current.linkSource) }
         _state.update {
-            it.copy(url = "", error = null, notice = plan.summary, title = "", artist = "", album = "", playlist = null, overwrite = false)
+            it.copy(url = "", linkSource = LinkSource.PASTED, error = null, notice = plan.summary, title = "", artist = "", album = "", playlist = null, overwrite = false)
         }
     }
 
@@ -640,21 +678,25 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     private fun options(settings: UiState) = DownloadOptions(settings.kind, settings.videoQuality, settings.overwrite,
         settings.folders.relativePath(settings.kind))
 
-    /** Queues the job and clears the link box so the next paste starts fresh. Returns the new item's ID. */
-    private fun enqueue(url: String, sources: List<DownloadSource>, options: DownloadOptions): String {
-        val id = enqueueItem(url, sources, options)
+    /** Queues the box's job and clears the link box so the next paste starts fresh. */
+    private fun enqueue(url: String, sources: List<DownloadSource>, options: DownloadOptions,
+                        details: PreviewDetails = PreviewDetails()) {
+        val source = _state.value.linkSource
+        val id = enqueueItem(url, sources, options, source, details)
         linkPreviewJob?.cancel()
         _state.update {
-            it.copy(url = "", error = null, errorDetail = null, notice = null, title = "", artist = "", album = "", playlist = null,
+            it.copy(url = "", linkSource = LinkSource.PASTED, queueEvent = QueueEvent(id, source), error = null, errorDetail = null, notice = null, title = "", artist = "", album = "", playlist = null,
                 overwrite = false, preview = null)
         }
-        return id
     }
 
-    private fun enqueueItem(url: String, sources: List<DownloadSource>, options: DownloadOptions): String {
+    /** [details] is what is already known about a single video, so its entry has a name while it waits. */
+    private fun enqueueItem(url: String, sources: List<DownloadSource>, options: DownloadOptions, source: LinkSource?,
+                            details: PreviewDetails = PreviewDetails()): String {
         val item = DownloadItem(UUID.randomUUID().toString(), url, options.kind, sources.size, options.quality,
             title = if (sources.size == 1) sources.single().title else options.playlistTitle,
-            request = DownloadRequest(sources, options), createdAt = System.currentTimeMillis())
+            request = DownloadRequest(sources, options), createdAt = System.currentTimeMillis(), source = source,
+            pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000))
         _state.update { it.copy(downloads = it.downloads + item) }
         queue.enqueue(item.id, onCancelled = {
             updateDownload(item.id) {
@@ -690,13 +732,19 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         val result = queue.withSlot {
             updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
             downloadOnce(source, options, onProgress = { progress, eta, line -> onProgress(id, progress, eta, line) },
+                onDetails = { details ->
+                    updateDownload(id) {
+                        it.copy(pageTitle = details.title ?: it.pageTitle, channel = details.channel ?: it.channel,
+                            durationMs = details.durationSeconds?.times(1000) ?: it.durationMs)
+                    }
+                },
                 onSaving = {
                     updateDownload(id) { it.copy(phase = Phase.Saving, progress = -1f, status = "Saving to your phone…") }
                 })
         }
         updateDownload(id) {
             it.copy(phase = Phase.Done, progress = 100f, status = when (result) {
-                is ItemResult.Saved -> "Saved to ${result.file.location}"
+                is ItemResult.Saved -> SAVED_TO + result.file.location
                 is ItemResult.Existing -> "Already downloaded"
                 ItemResult.InProgress -> "Already downloading"
             }, saved = when (result) {
@@ -743,9 +791,16 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                                         refresh()
                                     }
                                 })
+                                val file = when (result) {
+                                    is ItemResult.Saved -> result.file
+                                    is ItemResult.Existing -> result.file
+                                    ItemResult.InProgress -> null
+                                }
                                 updateDownload(id) {
-                                    if (result is ItemResult.Saved) it.copy(savedCount = it.savedCount + 1)
-                                    else it.copy(skippedCount = it.skippedCount + 1)
+                                    val counted = if (result is ItemResult.Saved) it.copy(savedCount = it.savedCount + 1)
+                                        else it.copy(skippedCount = it.skippedCount + 1)
+                                    if (file == null) return@updateDownload counted
+                                    withFile(counted, file).copy(coverFile = if (index == 0) file.uri else it.coverFile)
                                 }
                                 Log.i(TAG, "playlist item ${index + 1} of $total counted")
                             } catch (e: DownloadStepFailure) {
@@ -809,6 +864,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         source: DownloadSource,
         options: DownloadOptions,
         onProgress: (Float, Long, String) -> Unit,
+        onDetails: (PreviewDetails) -> Unit = {},
         onSaving: () -> Unit = {},
     ): ItemResult {
         val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
@@ -822,7 +878,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 membership(source, options)?.let { addPlaylistTo(file, it) }
                 return ItemResult.Existing(file)
             }
-            return ItemResult.Saved(downloadItem(source, existing, options, onProgress, onSaving))
+            return ItemResult.Saved(downloadItem(source, existing, options, onProgress, onDetails, onSaving))
         } finally {
             inFlight.remove(key)
         }
@@ -833,6 +889,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         replace: List<MediaStoreSaver.Saved>,
         options: DownloadOptions,
         onProgress: (Float, Long, String) -> Unit,
+        onDetails: (PreviewDetails) -> Unit,
         onSaving: () -> Unit,
     ): MediaStoreSaver.Saved {
         // A private working folder per video keeps parallel downloads and their FFmpeg steps apart.
@@ -843,14 +900,23 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 YtDlpRuntime.initFfmpeg(getApplication())
                 workDir.mkdirs()
                 val target = TestHooks.videoSource?.invoke(source.url) ?: source.url
+                // The ending keeps it from being taken for the download itself.
+                val details = File(workDir, "details.tmp")
                 val request = YoutubeDLRequest(target).apply {
                     YtDlpOptions.build(options.kind, workDir, options.quality).forEach { (name, value) ->
                         if (value == null) addOption(name) else addOption(name, value)
                     }
+                    addCommands(YtDlpOptions.detailsTo(details))
                 }
+                var detailsRead = false
                 try {
                     runtime.execute(request, workDir.name) { progress, eta, line ->
                         log.add(line)
+                        // yt-dlp writes the file whole before it starts to download.
+                        if (!detailsRead && progress >= 0f) {
+                            detailsRead = true
+                            readDetails(details)?.let(onDetails)
+                        }
                         onProgress(progress, eta, line)
                     }
                 } catch (e: YoutubeDLException) {
@@ -879,6 +945,17 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
             withContext(NonCancellable + Dispatchers.IO) { workDir.deleteRecursively() }
             Log.i(TAG, "work folder removed: ${workDir.name}")
         }
+    }
+
+    /** What yt-dlp wrote about the video, or null. It only fills in the queue entry, so nothing depends on it. */
+    private fun readDetails(file: File): PreviewDetails? = try {
+        file.takeIf { it.isFile }?.readText()?.lineSequence()?.firstOrNull()?.let(LinkPreviews::fromYtDlp)
+    } catch (e: IOException) {
+        Log.w(TAG, "could not read the video's details", e)
+        null
+    } catch (e: JSONException) {
+        Log.w(TAG, "could not read the video's details", e)
+        null
     }
 
     /**
@@ -952,13 +1029,20 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                 progress >= 0f -> it.copy(
                     phase = Phase.Downloading,
                     progress = progress,
-                    status = "Downloading ${"%.1f".format(progress)}%" +
+                    status = "Downloading ${"%.1f".format(progress)}%" + totalSize(line) +
                         if (etaSeconds > 0) " · ${formatEta(etaSeconds)} left" else "",
                 )
                 else -> it
             }
         }
     }
+
+    /** ` of 5.2 MB`, when yt-dlp reports how large the file is. */
+    private fun totalSize(line: String): String {
+        val (bytes, estimate) = EntryDetails.totalSize(line) ?: return ""
+        return " of ${if (estimate) "about " else ""}${Formatter.formatShortFileSize(getApplication(), bytes)}"
+    }
+
     private fun updateDownload(id: String, change: (DownloadItem) -> DownloadItem) {
         _state.update { state ->
             state.copy(downloads = state.downloads.map { item ->
@@ -972,6 +1056,8 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "TanukiDownloader"
         private val leftoversChecked = AtomicBoolean()
+        /** How a saved single video's status starts. */
+        internal const val SAVED_TO = "Saved to "
         /** The settings file. Its name is listed in the backup rules, so keep it. */
         internal const val PREFS = "download_settings"
         private const val PREFERRED_KIND = "preferred_media_kind"

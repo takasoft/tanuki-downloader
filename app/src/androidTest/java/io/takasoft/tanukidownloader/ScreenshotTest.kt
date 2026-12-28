@@ -2,7 +2,13 @@ package io.takasoft.tanukidownloader
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,7 +46,9 @@ class ScreenshotTest {
         val remembered = RememberedState(context)
         val server = FixtureServer()
         val ids = List(3) { Fixtures.videoId() }
-        val created = ids.map { MediaKind.AUDIO to it }
+        val shared = Fixtures.videoId()
+        val searched = Fixtures.videoId()
+        val created = (ids + shared).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
         try {
             work.mkdirs()
             out.mkdirs()
@@ -51,9 +59,20 @@ class ScreenshotTest {
             val titles = listOf("Sample Artist - Morning Tone", "Sample Artist - Evening Tone", "Test Band - Night Tone")
             ids.forEachIndexed { index, id ->
                 server.watchPage(id, titles[index],
-                    Fixtures.song(context, work, "tone-$index", seconds = 3, frequency = 330 + index * 110))
-                server.previewPages(id, titles[index], "Sample Channel")
+                    Fixtures.song(context, work, "tone-$index", seconds = 180 + index * 25, frequency = 330 + index * 110))
+                server.previewPages(id, titles[index], "Sample Channel", picture(index))
             }
+            server.watchPage(shared, "Test Band - Harbor Tone", Fixtures.song(context, work, "shared", seconds = 225))
+            server.previewPages(shared, "Harbor Tone", "Test Band", picture(3))
+            // A video of one still picture, so its frame looks like the other thumbnails.
+            val still = File(work, "still.png").apply {
+                outputStream().use { picture(4, 1280, 720).compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            val clip = File(work, "clip.mp4")
+            Fixtures.ffmpeg(context, work, "-loop", "1", "-framerate", "6", "-i", still.absolutePath, "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=44100", "-t", "154", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", clip.absolutePath)
+            server.watchPage(searched, "Sample Clip in the Evening", clip, height = 720)
             TestHooks.playlistJson = { _, _ ->
                 JSONObject().put("_type", "playlist").put("id", "PLsample").put("title", "Sample Playlist")
                     .put("entries", JSONArray(ids.mapIndexed { index, id ->
@@ -91,9 +110,17 @@ class ScreenshotTest {
                         ?.takeIf { saved -> listOfNotNull(saved.displayName, saved.title).none { it.startsWith(".pending") } }
                 }
             }
+            fun open(intent: Intent) = context.startActivity(
+                intent.setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             ui.enterText("Paste a link or type words to search", "")
-            ui.scrollTo("Download queue")
-            ui.findLabel("Saved 3 of 3.")
+            open(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$shared"))
+            ui.waitFor("the shared song", timeoutMs = 180_000) { store.findSaved(MediaKind.AUDIO, shared).singleOrNull() }
+            ui.select("Video (MP4)")
+            open(Intent(YouTubeSearch.ACTION_USE_LINK, Uri.parse("https://www.youtube.com/watch?v=$searched")))
+            ui.waitFor("the video", timeoutMs = 180_000) { store.findSaved(MediaKind.VIDEO, searched).singleOrNull() }
+            ui.scrollTo("Sample Playlist")
+            // Down to the end, so all three entries fit.
+            ui.nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             capture("5-queue")
 
             ui.click(context.getString(R.string.app_menu))
@@ -117,6 +144,28 @@ class ScreenshotTest {
                 for (file in store.findSaved(kind, id)) runCatching { context.contentResolver.delete(file.uri, null, null) }
             }
             work.deleteRecursively()
+        }
+    }
+
+    /** A made-up landscape with its own colors for each [index]. */
+    private fun picture(index: Int, width: Int = 480, height: Int = 360): Bitmap {
+        val (sky, glow, hill) = listOf(
+            Triple(0xFF7FB7D9, 0xFFFFE9B8, 0xFF3F6B57), Triple(0xFF2F3E73, 0xFFF2A65A, 0xFF1C2541), Triple(0xFF1B1B3A, 0xFFB8C4FF, 0xFF10101F),
+            Triple(0xFF4FA3A5, 0xFFFFF3D6, 0xFF24556B), Triple(0xFF8C4A6B, 0xFFFFC78A, 0xFF3A2140),
+        )[index].let { (a, b, c) -> Triple(a.toInt(), b.toInt(), c.toInt()) }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            val canvas = Canvas(this)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.shader = LinearGradient(0f, 0f, 0f, h, sky, glow, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+            paint.color = glow
+            canvas.drawCircle(w * 0.68f, h * 0.42f, h * 0.12f, paint)
+            paint.color = hill
+            canvas.drawOval(-w * 0.3f, h * 0.62f, w * 0.75f, h * 1.5f, paint)
+            canvas.drawOval(w * 0.35f, h * 0.7f, w * 1.4f, h * 1.6f, paint)
         }
     }
 

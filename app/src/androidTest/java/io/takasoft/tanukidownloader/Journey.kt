@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +46,8 @@ abstract class Journey {
         remembered.clear()
         Fixtures.initFfmpeg(context)
         server.redirectVideos()
+        // Pictures come from the server too, or not at all. Nothing may ask the internet.
+        TestHooks.previewBase = server.url("")
     }
 
     private fun tearDown() {
@@ -121,6 +124,15 @@ abstract class Journey {
         }
         instrumentation.runOnMainSync { open.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() } }
         ui.waitFor("the app's screens to close") { if (alive().isEmpty()) Unit else null }
+    }
+
+    protected fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .use { it.readBytes().decodeToString() }
+
+    /** Waits for one of the app's short messages. Android draws them outside the app, and test images not at all. */
+    protected fun awaitToast(text: String) {
+        ui.waitFor("the message \"$text\"") { Unit.takeIf { text in shell("dumpsys notification") } }
     }
 
     protected fun share(text: String) {

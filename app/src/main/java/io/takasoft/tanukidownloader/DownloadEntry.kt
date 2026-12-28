@@ -1,0 +1,206 @@
+package io.takasoft.tanukidownloader
+
+import android.text.format.Formatter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
+
+/**
+ * One download in the queue: its picture, title, artist, and what is known about the file. The file
+ * name, folder, and link open with a tap, so the entry stays short in a long list.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DownloadEntry(
+    item: DownloadItem,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onRetry: () -> Unit,
+    onPlay: (MediaStoreSaver.Saved) -> Unit,
+    onShare: (MediaStoreSaver.Saved) -> Unit,
+    errorReport: ErrorReporter,
+) {
+    val context = LocalContext.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // Finished items show when they ended, which matters once the history spans days.
+    val time = item.finishedAt.takeIf { item.finished }?.let {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
+    }
+    val items = pluralStringResource(R.plurals.playlist_items, item.itemCount, item.itemCount)
+    val facts = EntryDetails.facts(item, size = { Formatter.formatShortFileSize(context, it) }, items = { items })
+    // A plain tap handler, because a clickable card would be read out as one long button. The arrow
+    // does the same for TalkBack and keyboards.
+    Card(Modifier.fillMaxWidth().testTag("download-${item.id}")
+        .pointerInput(Unit) { detectTapGestures { expanded = !expanded } }) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EntryThumbnail(item)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(EntryDetails.title(item), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                    EntryDetails.artist(item)?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    for (line in listOf(facts, listOfNotNull(item.source?.let { sourceName(it) }, time))) {
+                        if (line.isNotEmpty()) {
+                            Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (!item.finished && item.phase != Phase.Queued) {
+                if (item.progress >= 0f) {
+                    LinearProgressIndicator(progress = { item.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+            // "Saved to <folder>" is in the details. Every other status matters right away.
+            val saved = item.saved
+            if (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO)) {
+                Text(item.status, style = MaterialTheme.typography.bodyMedium)
+            }
+            item.error?.let { error ->
+                ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {
+                    val format = formatName(item.kind, item.videoQuality)
+                    errorReport(error, item.errorDetail, item.url,
+                        if (item.itemCount == 1) format else "$format playlist · ${item.itemCount} items", item.errorStep, item.finishedAt)
+                })
+            }
+            if (saved != null && item.fileMissing) {
+                Text("File missing", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (line in listOfNotNull(
+                        saved?.let { stringResource(R.string.detail_file, it.displayName) },
+                        saved?.let { stringResource(R.string.detail_folder, it.location) },
+                        saved?.resolution?.let { stringResource(R.string.detail_resolution, it) },
+                        stringResource(R.string.detail_link, item.url),
+                    )) Text(line, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (item.phase == Phase.Queued) {
+                        OutlinedButton(onClick = onRemove) { Text("Remove") }
+                    } else if (item.canCancel) {
+                        OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                    if (saved != null && !item.fileMissing) {
+                        Button(onClick = { onPlay(saved) }) { Text(stringResource(R.string.play)) }
+                        OutlinedButton(onClick = { onShare(saved) }) { Text("Share") }
+                    }
+                    if (item.finished) {
+                        if (item.canRetry) OutlinedButton(onClick = onRetry) { Text("Retry") }
+                        TextButton(onClick = onRemove) { Text("Remove") }
+                    }
+                }
+                IconButton(onClick = { expanded = !expanded }) {
+                    Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(if (expanded) R.string.hide_details else R.string.show_details))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun sourceName(source: LinkSource) = stringResource(when (source) {
+    LinkSource.SHARED -> R.string.source_shared
+    LinkSource.PASTED -> R.string.source_pasted
+    LinkSource.SEARCH -> R.string.source_search
+})
+
+/**
+ * The entry's picture, or a plain sign until it loads and when there is none. The list only builds
+ * entries that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
+ */
+@Composable
+private fun EntryThumbnail(item: DownloadItem) {
+    val context = LocalContext.current
+    BoxWithConstraints(
+        Modifier.width(88.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.outlineVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        val width = with(LocalDensity.current) { maxWidth.roundToPx() }
+        val file = item.thumbnailFile
+        val videoId = item.thumbnailVideoId
+        // Kept while a better one loads, so the picture doesn't blink when the download is saved.
+        var image by remember { mutableStateOf(EntryThumbnails.cached(file, videoId)) }
+        LaunchedEffect(file, videoId, width) {
+            EntryThumbnails.load(context.applicationContext, file, videoId, width, width * 9 / 16)?.let { image = it }
+        }
+        image?.let {
+            Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Scrolls to the entry of [id] unless all of it is on screen already. */
+internal suspend fun LazyListState.showEntry(downloads: List<DownloadItem>, id: String) {
+    val index = downloads.asReversed().indexOfFirst { it.id == id }
+    if (index < 0) return
+    // The entry was added just now, so wait until the list has laid it out.
+    repeat(2) { withFrameNanos {} }
+    val entry = layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
+    val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    if (entry != null && entry.offset >= 0 && entry.offset + entry.size <= end) return
+    // The link box and the queue's heading come first. The newest entry shows below its heading.
+    scrollToItem(if (index == 0) 1 else index + 2)
+}

@@ -71,8 +71,8 @@ class ReleaseJourneyTest : Journey() {
         ui.select("Video (MP4)")
         server.previewPages(videoId, "Gate Video $tag", "Gate Channel")
         share("Watch this https://youtu.be/$videoId?si=gate")
-        ui.findLabel("Shared link started downloading", timeoutMs = 30_000)
-        ui.findText(Regex("""^Video \(MP4\) · """))
+        ui.findText(Regex("^Shared link"), timeoutMs = 30_000)
+        ui.findText(Regex("^Video · Auto$| · Auto$| · 360p$"))
         assertFalse("a direct share must not open a preview", ui.exists("Download video"))
         awaitSaved(MediaKind.AUDIO, songId)
         val video = awaitSaved(MediaKind.VIDEO, videoId)
@@ -93,12 +93,11 @@ class ReleaseJourneyTest : Journey() {
         // screen and view model are gone and the app opens again.
         finishActivities()
         launch()
-        for (id in listOf(songId, videoId)) {
-            ui.waitFor("the $id download in the history after reopening", timeoutMs = 15_000) {
-                ui.nodes().firstOrNull { it.text?.contains("[$id]") == true }
-                    ?: ui.nodes().firstOrNull { it.isScrollable }?.let { it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); null }
-            }
-        }
+        // The newest comes first. Each still says where its link came from.
+        ui.scrollTo("Gate Video $tag")
+        scrollToText(Regex("^Shared link · "))
+        ui.scrollTo("Gate Song $tag")
+        scrollToText(Regex("^Pasted link · "))
         ui.scrollTo("Play")
         ui.scrollTo("Share")
     }
@@ -125,7 +124,7 @@ class ReleaseJourneyTest : Journey() {
         launch()
         ui.select("Audio (M4A)")
         share("https://www.youtube.com/watch?v=$id")
-        ui.findLabel("Shared link started downloading", timeoutMs = 30_000)
+        ui.findText(Regex("^Shared link"), timeoutMs = 30_000)
         scrollToText(Regex(Regex.escape(DROPPED)), timeoutMs = 180_000)
         assertTrue(store.findSaved(MediaKind.AUDIO, id).isEmpty())
 
@@ -179,13 +178,13 @@ class ReleaseJourneyTest : Journey() {
 
         launch()
         share("https://youtu.be/$videoId")
-        ui.findLabel("Shared link started downloading", timeoutMs = 30_000)
+        ui.findText(Regex("^Shared link"), timeoutMs = 30_000)
         awaitSaved(MediaKind.VIDEO, videoId)
 
         // The browser tab's "Use this link" button sends this intent back to the app.
         context.startActivity(Intent(YouTubeSearch.ACTION_USE_LINK, Uri.parse("https://www.youtube.com/watch?v=$searchId"))
             .setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        ui.findLabel("Link from search started downloading", timeoutMs = 30_000)
+        ui.findText(Regex("^From search"), timeoutMs = 30_000)
         awaitSaved(MediaKind.VIDEO, searchId)
 
         ui.click(context.getString(R.string.app_menu))

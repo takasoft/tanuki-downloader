@@ -136,9 +136,10 @@ fun FixtureServer.redirectVideos() {
 
 /**
  * Serves what a link preview asks YouTube for first: the oEmbed answer with [title] and [channel],
- * and the video's thumbnail. Set [TestHooks.previewBase] to [FixtureServer.url] of `""` to use them.
+ * and the video's thumbnail, a plain color unless [picture] is given. Set [TestHooks.previewBase] to
+ * [FixtureServer.url] of `""` to use them.
  */
-fun FixtureServer.previewPages(id: String, title: String, channel: String) {
+fun FixtureServer.previewPages(id: String, title: String, channel: String, picture: Bitmap? = null) {
     val thumbnail = url("/vi/$id/hqdefault.jpg")
     route("/oembed") { request ->
         if (request.query["url"]?.contains(id) == true) {
@@ -148,7 +149,7 @@ fun FixtureServer.previewPages(id: String, title: String, channel: String) {
             FixtureServer.Response.text("Not Found", status = 404)
         }
     }
-    val image = Bitmap.createBitmap(480, 360, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, 120, 40)) }
+    val image = picture ?: Bitmap.createBitmap(480, 360, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(200, 120, 40)) }
     val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     serve("/vi/$id/hqdefault.jpg", FixtureServer.Response.bytes(bytes, "image/jpeg"))
 }

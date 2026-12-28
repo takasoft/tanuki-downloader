@@ -44,6 +44,10 @@ object YtDlpOptions {
         """%(release_date,release_year|)s:^(?P<meta_date>[0-9]{4}(?:[0-9]{4})?)$""",
     ).map { "--parse-metadata" to it }
 
+    /** Has yt-dlp write what it knows about the video to [file] as JSON, right before it downloads. */
+    fun detailsTo(file: File): List<String> =
+        listOf("--print-to-file", "before_dl:%(.{title,channel,uploader,artist,duration})j", file.absolutePath)
+
     /**
      * Each entry is an option name with an optional value, in command-line order. Playlist names and
      * the user's own tags are written afterwards by [TagWriter], never through a yt-dlp template, so

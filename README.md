@@ -20,7 +20,7 @@ These were made from generated test media, not real songs or videos.
 </p>
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
-<img src="docs/screenshots/queue.png" alt="The download queue with finished items" width="200">
+<img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
 <img src="docs/screenshots/link-previews.png" alt="The link preview settings" width="200">
 </p>
 
@@ -40,7 +40,9 @@ These were made from generated test media, not real songs or videos.
   change them before downloading. Items from a playlist also record the playlist name (see
   [Playlist tags](#playlist-tags)).
 - **Download queue.** Up to four downloads run at the same time (three by default), and new
-  ones start in the order you add them.
+  ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
+  length, file size, format, and where its link came from: shared, pasted, or picked in search.
+  Tap an entry for the file name, folder, and link.
 - **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
   in another app. With several players installed, Android asks which one to use and can remember
   your choice. Downloads that
@@ -78,7 +80,7 @@ The app contacts these servers, and only for these reasons:
 | Server | Why |
 | --- | --- |
 | `www.youtube.com` | Link previews (through YouTube's public oEmbed page), and the video, playlist, and Mix pages that yt-dlp reads to download |
-| `i.ytimg.com` | Thumbnails for previews and cover art |
+| `i.ytimg.com` | Thumbnails for previews, cover art, and entries in the download queue. A finished entry uses the picture in its own file, and only asks this server when the file has none or is gone |
 | YouTube's media servers | The video and audio files you download |
 | `api.github.com` and GitHub release downloads | Automatic yt-dlp updates, described below |
 

@@ -159,7 +159,7 @@ class LinkPreviewDeviceTest {
         val first = vm.state.value
         val job = first.downloads.single { LinkParser.videoId(it.url) == id }
         assertEquals(before + 1, first.downloads.size)
-        assertEquals(StartedDownload(job.id, LinkSource.SHARED), first.started)
+        assertEquals(QueueEvent(job.id, LinkSource.SHARED), first.queueEvent)
         // The saved format and quality, never the box's overwrite or title.
         assertEquals(MediaKind.VIDEO, job.kind)
         assertEquals(VideoQuality.P720, job.videoQuality)
@@ -176,12 +176,11 @@ class LinkPreviewDeviceTest {
         // The same share delivered again adds nothing and says so.
         instrumentation.runOnMainSync { vm.receiveShared("Watch this https://youtu.be/$id?si=share") }
         assertEquals(before + 1, vm.state.value.downloads.size)
-        assertEquals(StartedDownload(job.id, LinkSource.SHARED, alreadyQueued = true), vm.state.value.started)
+        assertEquals(QueueEvent(job.id, LinkSource.SHARED, alreadyQueued = true), vm.state.value.queueEvent)
 
         instrumentation.runOnMainSync { vm.dismissLinkPreview() }
         waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
         instrumentation.runOnMainSync { vm.remove(job.id) }
-        assertNull(vm.state.value.started)
     }
 
     @Test
@@ -209,12 +208,12 @@ class LinkPreviewDeviceTest {
         val job = state.downloads.single { LinkParser.videoId(it.url) == id }
         assertEquals(before + 1, state.downloads.size)
         assertEquals(MediaKind.AUDIO, job.kind)
-        assertEquals(StartedDownload(job.id, LinkSource.PASTED), state.started)
+        assertEquals(QueueEvent(job.id, LinkSource.PASTED), state.queueEvent)
 
         // Pasting it again while it waits adds nothing.
         instrumentation.runOnMainSync { vm.editUrl(link) }
         assertEquals(before + 1, vm.state.value.downloads.size)
-        assertEquals(StartedDownload(job.id, LinkSource.PASTED, alreadyQueued = true), vm.state.value.started)
+        assertEquals(QueueEvent(job.id, LinkSource.PASTED, alreadyQueued = true), vm.state.value.queueEvent)
 
         waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
         instrumentation.runOnMainSync { vm.remove(job.id) }
@@ -237,7 +236,7 @@ class LinkPreviewDeviceTest {
             val playlist = waitFor { vm.state.value.playlist }
             assertEquals(ids.size, playlist.entries.size)
             assertEquals(before, vm.state.value.downloads.size)
-            assertNull(vm.state.value.started)
+            assertNull(vm.state.value.queueEvent)
             instrumentation.runOnMainSync { vm.dismissPlaylist() }
         }
     }
@@ -262,7 +261,7 @@ class LinkPreviewDeviceTest {
         val first = vm.state.value
         val job = first.downloads.single { LinkParser.videoId(it.url) == id }
         assertEquals(before + 1, first.downloads.size)
-        assertEquals(StartedDownload(job.id, LinkSource.SEARCH), first.started)
+        assertEquals(QueueEvent(job.id, LinkSource.SEARCH), first.queueEvent)
         assertNull(first.preview)
         assertEquals(MediaKind.AUDIO, job.kind)
         val request = checkNotNull(job.request)
@@ -273,16 +272,16 @@ class LinkPreviewDeviceTest {
         // The same intent delivered again adds nothing.
         instrumentation.runOnMainSync { vm.useLink(link) }
         assertEquals(before + 1, vm.state.value.downloads.size)
-        assertEquals(StartedDownload(job.id, LinkSource.SEARCH, alreadyQueued = true), vm.state.value.started)
+        assertEquals(QueueEvent(job.id, LinkSource.SEARCH, alreadyQueued = true), vm.state.value.queueEvent)
         waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
-        instrumentation.runOnMainSync { vm.remove(job.id); vm.dismissStarted() }
+        instrumentation.runOnMainSync { vm.remove(job.id); vm.state.value.queueEvent?.let(vm::queueEventShown) }
 
         // With the search setting on, the link opens its preview and queues nothing.
         val other = Fixtures.videoId()
         server.previewPages(other, "Search preview ${Fixtures.tag()}", "Fixture channel")
         instrumentation.runOnMainSync { vm.setPreviewSearch(true); vm.useLink("https://www.youtube.com/watch?v=$other") }
         assertEquals(other, vm.state.value.preview?.videoId)
-        assertNull(vm.state.value.started)
+        assertNull(vm.state.value.queueEvent)
         assertEquals(before, vm.state.value.downloads.size)
         instrumentation.runOnMainSync { vm.dismissLinkPreview() }
     }
@@ -304,7 +303,7 @@ class LinkPreviewDeviceTest {
             val playlist = waitFor { vm.state.value.playlist }
             assertEquals(ids.size, playlist.entries.size)
             assertEquals(before, vm.state.value.downloads.size)
-            assertNull(vm.state.value.started)
+            assertNull(vm.state.value.queueEvent)
             instrumentation.runOnMainSync { vm.dismissPlaylist() }
         }
     }
@@ -350,12 +349,76 @@ class LinkPreviewDeviceTest {
                 } else {
                     assertNull(message, state.preview)
                     val job = state.downloads.single { LinkParser.videoId(it.url) == id }
-                    assertEquals(message, StartedDownload(job.id, source), state.started)
+                    assertEquals(message, QueueEvent(job.id, source), state.queueEvent)
+                    assertEquals(message, source, job.source)
                     waitFor { vm.state.value.downloads.firstOrNull { it.id == job.id && it.finished } }
-                    instrumentation.runOnMainSync { vm.remove(job.id); vm.dismissStarted() }
+                    instrumentation.runOnMainSync { vm.remove(job.id); vm.state.value.queueEvent?.let(vm::queueEventShown) }
                 }
             }
         }
+    }
+
+    /**
+     * The entry keeps where its link came from through a preview, a playlist review, several links at
+     * once, edits in the link box, and Retry. A preview's details are in the entry from the start.
+     */
+    @Test
+    fun theQueueKeepsWhereEachLinkCameFrom() = runBlocking<Unit> {
+        val vm = newViewModel()
+        fun newest() = vm.state.value.downloads.last()
+        // Nothing is served for these videos, so each download fails by itself and is removed at the end.
+        val before = vm.state.value.downloads.map { it.id }
+        instrumentation.runOnMainSync {
+            vm.setKind(MediaKind.AUDIO)
+            vm.setPreviewShared(true); vm.setPreviewPasted(true); vm.setPreviewSearch(true)
+        }
+        for (source in LinkSource.entries) {
+            val id = Fixtures.videoId()
+            server.previewPages(id, "Known title $id", "Known channel")
+            val link = "https://www.youtube.com/watch?v=$id"
+            instrumentation.runOnMainSync {
+                when (source) {
+                    LinkSource.SHARED -> vm.receiveShared(link)
+                    LinkSource.PASTED -> vm.editUrl(link)
+                    LinkSource.SEARCH -> vm.useLink(link)
+                }
+                // An added space still points to the same video.
+                vm.editUrl("$link ")
+            }
+            waitFor { vm.state.value.preview?.takeIf { it.title != null } }
+            instrumentation.runOnMainSync { vm.downloadPreview() }
+            assertEquals(source, newest().source)
+            assertEquals("Known title $id", newest().pageTitle)
+            assertEquals("Known channel", newest().channel)
+            // The box is empty again, so the next link starts as a pasted one.
+            assertEquals(LinkSource.PASTED, vm.state.value.linkSource)
+        }
+        val failed = waitFor(60_000) { newest().takeIf { it.canRetry } }
+        instrumentation.runOnMainSync { vm.retry(failed.id) }
+        assertEquals(LinkSource.SEARCH, newest().source)
+        assertEquals(failed.pageTitle, newest().pageTitle)
+
+        // Several shared links wait in the box. Taking one out doesn't make the others pasted.
+        val links = List(3) { "https://youtu.be/${Fixtures.videoId()}" }
+        instrumentation.runOnMainSync {
+            vm.receiveShared(links.joinToString(" "))
+            vm.editUrl(links.drop(1).joinToString("\n"))
+            vm.start()
+        }
+        assertEquals(List(2) { LinkSource.SHARED }, vm.state.value.downloads.takeLast(2).map { it.source })
+
+        TestHooks.playlistJson = { _, _ ->
+            JSONObject().put("_type", "playlist").put("id", "PLsource").put("title", "Source list").put("entries", JSONArray(
+                List(2) { JSONObject().put("_type", "url").put("id", Fixtures.videoId()).put("title", "Song $it") })).toString()
+        }
+        instrumentation.runOnMainSync { vm.receiveShared("https://www.youtube.com/playlist?list=PLsource") }
+        waitFor { vm.state.value.playlist }
+        instrumentation.runOnMainSync { vm.downloadPlaylistSelection() }
+        assertEquals("Source list", newest().title)
+        assertEquals(LinkSource.SHARED, newest().source)
+
+        waitFor(120_000) { Unit.takeIf { vm.state.value.downloads.all { it.finished } } }
+        instrumentation.runOnMainSync { vm.state.value.downloads.filter { it.id !in before }.forEach { vm.remove(it.id) } }
     }
 
     @Test
