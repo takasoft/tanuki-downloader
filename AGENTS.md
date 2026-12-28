@@ -27,6 +27,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
 - `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
+- `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
   drives the UI. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
   other app that Play and Share are tested with.

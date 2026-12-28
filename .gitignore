@@ -8,6 +8,7 @@ local.properties
 *.iml
 captures/
 *.apk
+/releases/
 *.aab
 *.jks
 *.keystore

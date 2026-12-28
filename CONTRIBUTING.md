@@ -70,8 +70,21 @@ Some tests only run when asked for, with `adb shell am instrument -e <name> <val
 
 Emulators on one computer share its clipboard, so tests shouldn't rely on what is copied.
 
+Release APKs are kept on the maintainer's computer in `releases/`, which Git ignores.
+
+## Bundled FFmpeg
+
+youtubedl-android's FFmpeg package has files that the app doesn't use. During every build,
+`trimFfmpeg` keeps only the libraries that FFmpeg, FFprobe, and Python need, directly or through
+another library. `checkDebugFfmpeg` and `checkReleaseFfmpeg` then look into the finished APKs. The
+build fails if a needed library is missing, or if an unused file or any part of v4l-utils is in an
+APK. There is no list to update for a new youtubedl-android version, but check what changed and
+update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The code is in `buildSrc`.
+
 ## Pull requests
 
+- Each pull request needs unit tests, lint, a release build, and the device tests related to the
+  change. Changes to documentation only need no device tests. The full gate runs before a release.
 - Keep each pull request to one change, and describe what it does and how you tested it.
 - Add or update tests for behavior you change.
 - By contributing, you agree that your work is licensed under the
