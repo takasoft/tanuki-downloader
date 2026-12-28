@@ -1,5 +1,7 @@
 package io.takasoft.tanukidownloader
 
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -309,6 +311,78 @@ class DownloadPipelineTest {
     @Test
     fun videoDownloadIsSavedToDownload() =
         downloadAndSave(VIDEO_CLIP, MediaKind.VIDEO, "mp4", "Download/${SaveFolders.DEFAULT_SUBFOLDER}")
+
+    /**
+     * YouTube serves most videos as separate picture and sound files, which FFmpeg puts together in one
+     * MP4 file: H.264 with AAC, and also VP9 with Opus when a chosen quality only exists like that.
+     */
+    @Test
+    fun separateVideoAndAudioAreMergedIntoOneMp4() {
+        val tone = arrayOf("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3")
+        val picture = arrayOf("-f", "lavfi", "-i", "testsrc2=size=320x180:rate=12:duration=3", "-pix_fmt", "yuv420p")
+        Fixtures.video(context, fixtures, "merge-video", seconds = 3, width = 320, height = 180, silent = true)
+        Fixtures.song(context, fixtures, "merge-audio", seconds = 3)
+        Fixtures.ffmpeg(context, fixtures, *picture, "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
+            File(fixtures, "merge-video.webm").absolutePath)
+        Fixtures.ffmpeg(context, fixtures, *tone, "-c:a", "libopus", File(fixtures, "merge-audio.webm").absolutePath)
+        for (name in listOf("merge-video.mp4", "merge-audio.m4a", "merge-video.webm", "merge-audio.webm")) {
+            server.serve("/clips/$name", FixtureServer.Response.file(File(fixtures, name), "application/octet-stream"))
+        }
+        val cases = listOf(
+            Triple(VideoQuality.AUTO, "mp4" to "m4a", setOf("video/avc", "audio/mp4a-latm")),
+            Triple(VideoQuality.P480, "webm" to "webm", setOf("video/x-vnd.on2.vp9", "audio/opus")),
+        )
+        for ((quality, source, expected) in cases) {
+            val workDir = File(context.cacheDir, "downloads/merge-${UUID.randomUUID()}").apply { mkdirs() }
+            try {
+                val sound = JSONObject().put("format_id", "sound").put("url", server.url("/clips/merge-audio.${source.second}"))
+                    .put("ext", source.second).put("vcodec", "none").put("acodec", if (source.second == "m4a") "mp4a" else "opus")
+                val formats = listOf(sound, videoFormat("picture", 180, source.first,
+                    server.url("/clips/merge-video.${source.first}"), silent = true))
+                run(videoRequest(workDir, formats), YtDlpOptions.build(MediaKind.VIDEO, workDir, quality))
+                val output = checkNotNull(OutputFiles.pickResult(workDir)) { "yt-dlp produced no file" }
+                assertEquals("mp4", output.extension)
+                assertEquals(expected, trackTypes(output))
+            } finally {
+                workDir.deleteRecursively()
+            }
+        }
+    }
+
+    /** yt-dlp reads a file's codecs with FFprobe, and only falls back to FFmpeg when it can't find it. */
+    @Test
+    fun ytDlpReadsCodecsWithTheBundledFfprobe() {
+        val workDir = File(context.cacheDir, "downloads/probe-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val log = run(YoutubeDLRequest(AUDIO_CLIP), YtDlpOptions.build(MediaKind.AUDIO, workDir) + ("--verbose" to null))
+            val command = log.lines().firstOrNull { "ffprobe command line:" in it }
+            assertTrue("yt-dlp did not run FFprobe:\n$log", command != null && "libffprobe.so" in command)
+            val output = checkNotNull(OutputFiles.pickResult(workDir)) { "yt-dlp produced no file" }
+            assertEquals("m4a", output.extension)
+            assertEquals(setOf("audio/mp4a-latm"), trackTypes(output))
+        } finally {
+            workDir.deleteRecursively()
+        }
+    }
+
+    /** Runs yt-dlp and returns everything it printed. */
+    private fun run(request: YoutubeDLRequest, options: List<Pair<String, String?>>): String = runBlocking {
+        options.forEach { (name, value) -> if (value == null) request.addOption(name) else request.addOption(name, value) }
+        YtDlpRuntime.use(context) { runtime ->
+            YtDlpRuntime.initFfmpeg(context)
+            runtime.execute(request).let { it.out + "\n" + it.err }
+        }
+    }
+
+    private fun trackTypes(file: File): Set<String> {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            return (0 until extractor.trackCount).map { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!! }.toSet()
+        } finally {
+            extractor.release()
+        }
+    }
 
     @Test
     fun audioIsConvertedAndTaggedFromTheVideoTitleWhenSourceTagsAreMissing() =

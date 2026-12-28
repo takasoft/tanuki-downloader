@@ -59,9 +59,14 @@ the license type that Termux states could be confirmed.
 
 ### In the FFmpeg package
 
+This package is a modified copy of the one that youtubedl-android publishes. The build leaves out
+every file that the app doesn't use, such as webcam support (v4l-utils), GObject, extra variants of
+FFTW and PCRE2, headers, and links with no use at run time. The remaining files are unchanged. The
+build steps are in [buildSrc](buildSrc/src/main/java/io/takasoft/packaging).
+
 | Library | License | Project |
 | --- | --- | --- |
-| Android system libraries (android, mediandk, OpenSLES) | Apache-2.0 | [android.googlesource.com](https://android.googlesource.com/platform/frameworks/base/) |
+| Android system libraries (android, mediandk) | Apache-2.0 | [android.googlesource.com](https://android.googlesource.com/platform/frameworks/base/) |
 | Brotli | MIT | [brotli](https://github.com/google/brotli) |
 | bzip2 1.0.8 | bzip2 license (BSD style) | [sourceware.org/bzip2](https://sourceware.org/bzip2/) |
 | dav1d | BSD-2-Clause | [videolan.org](https://code.videolan.org/videolan/dav1d) |
@@ -70,9 +75,9 @@ the license type that Termux states could be confirmed.
 | FreeType | FreeType License or GPL-2.0 | [freetype.org](https://freetype.org/license.html) |
 | FriBidi | LGPL-2.1-or-later | [fribidi](https://github.com/fribidi/fribidi) |
 | Game Music Emu | LGPL-2.1-or-later, or GPL-2.0-or-later when built with its MAME YM2612 emulator | [game-music-emu](https://github.com/libgme/game-music-emu) |
-| GLib 2.86.0 (glib, gio, gobject, gmodule, gthread, girepository) | LGPL-2.1-or-later | [glib](https://gitlab.gnome.org/GNOME/glib) |
+| GLib 2.86.0 | LGPL-2.1-or-later | [glib](https://gitlab.gnome.org/GNOME/glib) |
 | GMP | LGPL-3.0-or-later or GPL-2.0-or-later | [gmplib.org](https://gmplib.org/) |
-| GnuTLS 3.8.10 (gnutls, gnutls-dane) | LGPL-2.1-or-later | [gnutls](https://gitlab.com/gnutls/gnutls) |
+| GnuTLS 3.8.10 | LGPL-2.1-or-later | [gnutls](https://gitlab.com/gnutls/gnutls) |
 | Graphite2 | LGPL-2.1-or-later | [graphite](https://github.com/silnrsi/graphite) |
 | HarfBuzz | MIT style (Old MIT) | [harfbuzz](https://github.com/harfbuzz/harfbuzz) |
 | LAME (mp3lame) | LGPL-2.0-or-later | [lame.sourceforge.io](https://lame.sourceforge.io/) |
@@ -80,8 +85,7 @@ the license type that Termux states could be confirmed.
 | libaom | BSD-2-Clause | [aomedia.googlesource.com](https://aomedia.googlesource.com/aom/) |
 | libass | ISC | [libass](https://github.com/libass/libass) |
 | libbluray 1.3.4 | LGPL-2.1-or-later | [videolan.org](https://code.videolan.org/videolan/libbluray) |
-| libffi | MIT | [libffi](https://github.com/libffi/libffi) |
-| libiconv (iconv, charset) | LGPL-2.1-or-later | [gnu.org/software/libiconv](https://www.gnu.org/software/libiconv/) |
+| libiconv | LGPL-2.1-or-later | [gnu.org/software/libiconv](https://www.gnu.org/software/libiconv/) |
 | Libidn2 | LGPL-3.0-or-later or GPL-2.0-or-later | [libidn2](https://gitlab.com/libidn/libidn2) |
 | libpng | libpng license version 2 | [libpng](https://github.com/pnggroup/libpng) |
 | libsamplerate | BSD-2-Clause | [libsamplerate](https://github.com/libsndfile/libsamplerate) |
@@ -94,7 +98,7 @@ the license type that Termux states could be confirmed.
 | libwebp (webp, sharpyuv) | BSD-3-Clause | [libwebp](https://github.com/webmproject/libwebp) |
 | libxml2 | MIT | [libxml2](https://gitlab.gnome.org/GNOME/libxml2) |
 | Little CMS 2 | MIT | [Little-CMS](https://github.com/mm2/Little-CMS) |
-| mpg123 (mpg123, out123, syn123) | LGPL-2.1 | [mpg123.de](https://www.mpg123.de/) |
+| mpg123 | LGPL-2.1 | [mpg123.de](https://www.mpg123.de/) |
 | Nettle (nettle, hogweed) | LGPL-3.0-or-later or GPL-2.0-or-later | [nettle](https://git.lysator.liu.se/nettle/nettle) |
 | ocl-icd (OpenCL) | BSD-2-Clause | [ocl-icd](https://github.com/OCL-dev/ocl-icd) |
 | Ogg | BSD-3-Clause | [ogg](https://github.com/xiph/ogg) |
@@ -107,7 +111,6 @@ the license type that Termux states could be confirmed.
 | SRT 1.5.4 | MPL-2.0 | [srt](https://github.com/Haivision/srt) |
 | SVT-AV1 | BSD-3-Clause-Clear | [SVT-AV1](https://gitlab.com/AOMediaCodec/SVT-AV1) |
 | Theora | BSD-3-Clause | [theora](https://github.com/xiph/theora) |
-| v4l-utils (v4l1, v4l2, v4l2rds, v4lconvert) | LGPL-2.1-or-later. Its helper programs ov511-decomp and ov518-decomp are GPL-2.0 | [v4l-utils](https://github.com/gjasny/v4l-utils) |
 | vid.stab | GPL-2.0-or-later (relicensed to LGPL in August 2026, after this package was built) | [vid.stab](https://github.com/georgmartius/vid.stab) |
 | VMAF | BSD-2-Clause-Patent | [vmaf](https://github.com/Netflix/vmaf) |
 | vo-amrwbenc | Apache-2.0 | [opencore-amr](https://sourceforge.net/projects/opencore-amr/files/vo-amrwbenc/) |

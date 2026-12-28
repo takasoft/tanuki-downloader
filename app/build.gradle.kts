@@ -1,3 +1,6 @@
+import com.android.build.api.artifact.SingleArtifact
+import io.takasoft.packaging.CheckFfmpegTask
+import io.takasoft.packaging.TrimFfmpegTask
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -59,6 +62,26 @@ val releaseKeyPassword = signingValue("keyPassword", "TANUKI_KEY_PASSWORD")
 val hasReleaseSigning = releaseStoreFile?.isFile == true && releaseStorePassword != null &&
     releaseKeyAlias != null && releaseKeyPassword != null
 val releaseDeviceTests = findProperty("tanuki.testBuildType") == "release"
+
+// The published FFmpeg package has files that nothing in the app uses, such as webcam support and
+// headers. The build leaves them out and then checks the finished APKs. See buildSrc.
+val publishedFfmpeg: Configuration by configurations.creating { isTransitive = false }
+val publishedLibrary: Configuration by configurations.creating { isTransitive = false }
+val trimFfmpeg = tasks.register<TrimFfmpegTask>("trimFfmpeg") {
+    ffmpeg.from(publishedFfmpeg)
+    library.from(publishedLibrary)
+    trimmed.set(layout.buildDirectory.file("trimmed-ffmpeg/ffmpeg.aar"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar(Char::uppercase)
+        val check = tasks.register<CheckFfmpegTask>("check${name}Ffmpeg") {
+            apks.set(variant.artifacts.get(SingleArtifact.APK))
+        }
+        tasks.matching { it.name == "assemble$name" }.configureEach { dependsOn(check) }
+    }
+}
 
 android {
     namespace = "io.takasoft.tanukidownloader"
@@ -147,7 +170,10 @@ android {
 
 dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroid")
+    // Everything the FFmpeg library itself depends on comes with the library above.
+    implementation(files(trimFfmpeg.flatMap { it.trimmed }))
+    publishedFfmpeg("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroid@aar")
+    publishedLibrary("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid@aar")
 
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
