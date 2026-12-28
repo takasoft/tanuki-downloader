@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Backup rules for Android 12 and later (android:dataExtractionRules), for cloud backup and for
+    moving to a new phone. Only the files listed here are copied. Everything else stays out,
+    including the yt-dlp, Python, and FFmpeg runtime (no_backup), the WorkManager database, caches,
+    and temporary files. Keep both lists the same as backup_rules.xml, which covers Android 11 and
+    earlier.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="download_settings.xml" />
+        <include domain="file" path="download-history.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="download_settings.xml" />
+        <include domain="file" path="download-history.json" />
+    </device-transfer>
+</data-extraction-rules>

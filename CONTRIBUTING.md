@@ -1,0 +1,78 @@
+# Contributing
+
+Thanks for helping. Bug reports, fixes, and small focused improvements are welcome.
+
+## Before you start
+
+- Keep the app a downloader. Playback, a media library, and audio analysis are out of scope.
+  Finished files are handed to other apps.
+- Keep it free of accounts, analytics, ads, trackers, and proprietary libraries. Dependencies
+  come only from Google Maven and Maven Central.
+- Don't add features that sign in, use cookies, or get around paywalls, DRM, or other access
+  controls.
+- Don't change the [playlist grouping tag format](README.md#playlist-tags) without a strong
+  reason, because other apps read it.
+- Don't commit binaries other than the Gradle wrapper, or real songs, artists, or thumbnails.
+  Tests and screenshots use generated media.
+
+## Checks
+
+Run these before opening a pull request (use `gradlew.bat` on Windows):
+
+```sh
+./gradlew lintDebug testDebugUnitTest
+```
+
+Device tests don't use the internet: a small server inside the test process serves generated pages
+and media. They run on one device, normally the project's own emulator. Create it once with the
+Android command line tools (the image is a small one that Google makes for automated tests):
+
+```sh
+sdkmanager "system-images;android-35;aosp_atd;x86_64"
+avdmanager create avd --name TanukiDownloader --device pixel_7 --package "system-images;android-35;aosp_atd;x86_64"
+```
+
+### Release gate
+
+```sh
+python scripts/release_gate.py
+```
+
+This builds the shrunk release app, starts the emulator, runs every offline device test, and shuts
+the emulator down again. It needs Python 3 and the `ANDROID_HOME` and `JAVA_HOME` environment
+variables. It writes a summary with every result, every skipped test with its reason, and a
+screenshot and log for each failure under `app/build/release-gate/`.
+
+Useful options:
+
+- `--tests DownloadJourneyTest --debug --keep-emulator` for quick work on one part. Add
+  `--skip-build` to test the same build again.
+- `--serial <serial>` for another device. On a phone the backup and restore test is skipped,
+  because it removes the app first.
+- `--live` also tries real YouTube. Those results are listed but never fail the gate, because
+  YouTube may ask some networks to sign in.
+
+Rules for the gate:
+
+- The full gate must pass on the exact commit that is released. A run with `--tests`, `--debug`,
+  or uncommitted changes doesn't count.
+- Investigate every failure. Don't run it again just to get a pass, and don't loosen a test to
+  hide one. Only a failure of the emulator itself, which the gate reports separately, starts over.
+- A new feature that users can see needs a journey: a test that uses the app's real screen and
+  checks the saved file, like the ones in `DownloadJourneyTest`.
+
+Some tests only run when asked for, with `adb shell am instrument -e <name> <value>`:
+
+- `-e screenshots true` with `-e class io.takasoft.tanukidownloader.ScreenshotTest` makes the
+  README screenshots. They are saved in the app's external files folder under `screenshots`.
+- `-e playlistRuns 20` with `PlaylistCompletionTest` downloads a three-item playlist 20 times to
+  look for rare stalls. Without it, the test runs once.
+
+Emulators on one computer share its clipboard, so tests shouldn't rely on what is copied.
+
+## Pull requests
+
+- Keep each pull request to one change, and describe what it does and how you tested it.
+- Add or update tests for behavior you change.
+- By contributing, you agree that your work is licensed under the
+  [GNU General Public License version 3](LICENSE).

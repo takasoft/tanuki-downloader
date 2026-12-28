@@ -1,0 +1,190 @@
+package io.takasoft.tanukidownloader
+
+import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.ExternalResource
+import java.io.File
+
+/**
+ * What every user journey shares: a [FixtureServer] in place of YouTube, a start without remembered
+ * settings or history, and a cleanup that puts the device's own back and deletes the saved files.
+ * Add every video ID a journey may save to [created].
+ */
+abstract class Journey {
+    protected val instrumentation = InstrumentationRegistry.getInstrumentation()
+    protected val context = instrumentation.targetContext
+    protected val ui = UiDriver(instrumentation)
+    protected val store = MediaStoreSaver(context)
+    protected val work = File(context.cacheDir, "journey-test")
+    protected val server = FixtureServer()
+    protected val created = mutableListOf<Pair<MediaKind, String>>()
+    private val remembered = RememberedState(context)
+
+    // Cleanup is an outer rule, so a failed test's screenshot is taken before the screen is closed.
+    @get:Rule(order = 0) val cleanup = object : ExternalResource() {
+        override fun after() = tearDown()
+    }
+
+    @get:Rule(order = 1) val artifacts = FailureArtifacts(instrumentation)
+
+    @Before
+    fun setUp() {
+        work.mkdirs()
+        // Each journey starts like a fresh install: no remembered choices or history.
+        finishActivities()
+        remembered.clear()
+        Fixtures.initFfmpeg(context)
+        server.redirectVideos()
+    }
+
+    private fun tearDown() {
+        finishActivities()
+        TestHooks.videoSource = null
+        TestHooks.previewBase = null
+        TestHooks.playlistJson = null
+        server.close()
+        remembered.restore()
+        for ((kind, id) in created) {
+            for (file in store.findSaved(kind, id)) context.contentResolver.delete(file.uri, null, null)
+        }
+        work.deleteRecursively()
+    }
+
+    /** Waits for visible text matching [pattern], scrolling down while it isn't on screen yet. */
+    protected fun scrollToText(pattern: Regex, timeoutMs: Long = 15_000) =
+        ui.waitFor("visible text matching $pattern", timeoutMs) {
+            val all = ui.nodes()
+            all.firstOrNull { node -> node.isVisibleToUser && node.text?.toString()?.let(pattern::containsMatchIn) == true }
+                ?: run {
+                    all.firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    null
+                }
+        }
+
+    /**
+     * Waits for a download to reach MediaStore. The queue row is not used, because it can scroll out of
+     * view while new rows are added.
+     */
+    protected fun awaitSaved(kind: MediaKind, id: String): MediaStoreSaver.Saved =
+        ui.waitFor("the download of $id to be saved", timeoutMs = 180_000) {
+            // A row exists while its file is still being written. It is finished once its pending name is gone.
+            store.findSaved(kind, id).singleOrNull()?.takeIf { saved ->
+                listOfNotNull(saved.displayName, saved.title).none { it.startsWith(".pending") }
+            }
+        }
+
+    /** The grouping tag of a saved file, read with the bundled FFmpeg. */
+    protected fun groupingOf(saved: MediaStoreSaver.Saved): String? =
+        TagWriter(context).savedGrouping(saved.uri, saved.displayName.substringAfterLast('.'), work)
+
+    protected fun coverOf(uri: Uri): ByteArray? = MediaMetadataRetriever().run {
+        try {
+            setDataSource(context, uri)
+            embeddedPicture
+        } finally {
+            release()
+        }
+    }
+
+    protected fun albumTagOf(uri: Uri): String? = MediaMetadataRetriever().run {
+        try {
+            setDataSource(context, uri)
+            extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+        } finally {
+            release()
+        }
+    }
+
+    protected fun launch() {
+        instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ui.findLabel("Paste a link or type words to search")
+    }
+
+    /** Closes every app screen and waits until they are destroyed, so their view models have stopped saving. */
+    protected fun finishActivities() {
+        val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+        val open = androidx.test.runner.lifecycle.Stage.entries.filter { it != androidx.test.runner.lifecycle.Stage.DESTROYED }
+        fun alive(): List<android.app.Activity> {
+            var activities = emptyList<android.app.Activity>()
+            instrumentation.runOnMainSync { activities = open.flatMap { monitor.getActivitiesInStage(it) } }
+            return activities
+        }
+        instrumentation.runOnMainSync { open.flatMap { monitor.getActivitiesInStage(it) }.forEach { it.finish() } }
+        ui.waitFor("the app's screens to close") { if (alive().isEmpty()) Unit else null }
+    }
+
+    protected fun share(text: String) {
+        context.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+/** The folders of downloads that are running, or were cut off. */
+internal fun workFolders(): List<File> =
+    File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "downloads").listFiles().orEmpty().toList()
+
+/** Checks that no download left a working folder, a hidden unfinished file, or a running program behind. */
+internal fun assertNothingLeftBehind() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    assertEquals("working folders", emptyList<File>(), workFolders())
+    val query = Bundle().apply {
+        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(context.packageName))
+    }
+    context.contentResolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), query, null)!!.use { rows ->
+        assertEquals("unfinished files in shared storage", 0, rows.count)
+    }
+    // Android shows an app only its own processes, which include the ones it started.
+    val programs = File("/proc").listFiles().orEmpty().filter { it.name.toIntOrNull() != null }.mapNotNull { process ->
+        runCatching { File(process, "cmdline").readText().replace('\u0000', ' ') }.getOrNull()
+            ?.takeIf { "/cache/downloads/" in it }
+    }
+    assertEquals("running programs", emptyList<String>(), programs)
+}
+
+/**
+ * The app's download settings and download history. Journeys start from neither, so a choice made
+ * in one journey can't change the next, and the device's own values are put back afterwards.
+ */
+internal class RememberedState(private val context: Context) {
+    private val names = listOf("download_settings")
+    private val history = File(context.filesDir, DownloadHistory.FILE_NAME)
+    private val saved = names.associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap() }
+    private val savedHistory = history.takeIf { it.isFile }?.readBytes()
+
+    fun clear() {
+        names.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        history.delete()
+    }
+
+    fun restore() {
+        for ((name, values) in saved) {
+            val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+            for ((key, value) in values) {
+                @Suppress("UNCHECKED_CAST")
+                when (value) {
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is Long -> edit.putLong(key, value)
+                    is Float -> edit.putFloat(key, value)
+                    is String -> edit.putString(key, value)
+                    is Set<*> -> edit.putStringSet(key, value as Set<String>)
+                }
+            }
+            edit.commit()
+        }
+        if (savedHistory == null) history.delete() else history.writeBytes(savedHistory)
+    }
+}

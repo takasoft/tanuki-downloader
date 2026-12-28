@@ -1,3 +1,182 @@
 # Tanuki Downloader
 
-A free, open source Android app that saves videos and music from links you have permission to download.
+<img src="docs/screenshots/launcher-icon.png" alt="The Tanuki Downloader icon, shown plain and with a themed icon" width="307">
+
+A free, open source Android app that saves videos and music from links you have permission to
+download. Paste a link, share one from another app, or search, then save the video as MP4 or
+the audio as M4A with clean tags.
+
+Tanuki Downloader is a downloader only. Finished files open or share in the music or video app
+you already use.
+
+## Screenshots
+
+These were made from generated test media, not real songs or videos.
+
+<p>
+<img src="docs/screenshots/main.png" alt="The main screen with a link box and download options" width="200">
+<img src="docs/screenshots/preview.png" alt="A link preview before downloading" width="200">
+<img src="docs/screenshots/playlist.png" alt="Choosing which playlist items to download" width="200">
+</p>
+<p>
+<img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
+<img src="docs/screenshots/queue.png" alt="The download queue with finished items" width="200">
+<img src="docs/screenshots/link-previews.png" alt="The link preview settings" width="200">
+</p>
+
+## Features
+
+- **Links in many ways.** Paste a link, share it from a browser or another app, or type words
+  to search YouTube in your browser and bring a link back.
+- **Link previews.** See the title and thumbnail before you download. Three switches choose
+  when previews appear: for shared links, for pasted or typed links, and for links picked in
+  search.
+- **Playlists and Mixes.** Review the items, pick the ones you want, and edit each one's title,
+  artist, and album before downloading.
+- **Video or audio.** Video is saved as MP4 at Auto, 480p, 720p, or 1080p. Audio is saved as
+  M4A, with the thumbnail embedded as cover art. If the cover art can't be fetched, the
+  download still finishes without it.
+- **Tags.** Title, artist, and album are filled in from the source when possible, and you can
+  change them before downloading. Items from a playlist also record the playlist name (see
+  [Playlist tags](#playlist-tags)).
+- **Download queue.** Up to four downloads run at the same time (three by default), and new
+  ones start in the order you add them.
+- **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
+  in another app. With several players installed, Android asks which one to use and can remember
+  your choice. Downloads that
+  stopped when the app closed show as Interrupted and can be retried.
+- **Save folders.** Video goes to `Download/TanukiDownloader` and audio to
+  `Music/TanukiDownloader` by default. You can change both.
+- **Clear errors.** Failures say what went wrong in plain words. Copy error details puts the
+  full details on the clipboard for a bug report.
+- **Japanese and other input methods.** Text being composed by the keyboard is never cut off
+  or sent early.
+- **Settings that stay.** Settings and the download list survive app updates and are included
+  in Android's backup. The downloaded files themselves are not part of the app backup.
+
+The app needs Android 10 or newer on a 64-bit ARM or x86 device.
+
+## Permitted use
+
+Only download content that you own or have permission to download, and follow the terms of
+the site you download from and the laws where you live.
+
+Tanuki Downloader does not sign in to any account, does not use cookies, and does not get
+around paywalls, DRM, or any other access control. Content that needs those simply fails with
+an error.
+
+Tanuki Downloader is not affiliated with, endorsed by, or sponsored by YouTube or Google.
+YouTube is a trademark of Google LLC.
+
+## Privacy
+
+There is no account, no analytics, no ads, and no tracking. The app keeps its settings and
+download list on your device.
+
+The app contacts these servers, and only for these reasons:
+
+| Server | Why |
+| --- | --- |
+| `www.youtube.com` | Link previews (through YouTube's public oEmbed page), and the video, playlist, and Mix pages that yt-dlp reads to download |
+| `i.ytimg.com` | Thumbnails for previews and cover art |
+| YouTube's media servers | The video and audio files you download |
+| `api.github.com` and GitHub release downloads | Automatic yt-dlp updates, described below |
+
+Search opens `https://www.youtube.com/results?search_query=...` in your browser or in the
+YouTube app, so that request comes from those apps, not from Tanuki Downloader. Preview
+requests identify the app as `TanukiDownloader/<version>`, where the version is the UTC time the
+app was built.
+
+### Automatic yt-dlp updates
+
+The downloading is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp). YouTube changes often,
+and older versions of yt-dlp stop working, so the app keeps yt-dlp up to date by itself:
+
+- Once a day, when the device is online, the app asks
+  `https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest` for the newest stable release.
+- If that release is newer than the copy in the app, the app downloads the yt-dlp file from
+  that GitHub release and uses it from then on. If the new copy can't be set up, the app goes
+  back to the version it shipped with.
+- The download uses HTTPS, which checks that the file comes from GitHub. The app does not
+  check a separate checksum or signature.
+- You can also check right away with **Update yt-dlp now** in the menu.
+
+Without updates, downloads may stop working until the app itself is updated.
+
+## Playlist tags
+
+When an item is downloaded as part of a playlist, the app writes the playlist into the file's
+standard **grouping** tag (`©grp` in M4A and MP4 files). Any music player or tag editor that
+shows the grouping tag can read it.
+
+The format is:
+
+- One line per playlist, separated by a line break (`\n`).
+- Each line is `<playlist name> #<position>`, where the position is the item's place in the
+  original playlist, starting at 1. For example: `Road Trip #12`.
+- To read the name, remove only the last ` #<digits>` from the line. A playlist named `Mix #3`
+  at position 5 is written as `Mix #3 #5`.
+- The name is trimmed, and line breaks or other control characters in it become spaces.
+- Files that were not downloaded from a playlist have no grouping tag.
+
+The playlist name never goes into the album tag, and the position never goes into the track
+number. Those stay free for the real album.
+
+If you download a second playlist that contains a song you already saved, the app adds the new
+playlist's line to the existing file instead of downloading it again. It builds an updated copy
+with the new tag, keeping every other tag and the cover art, and checks that copy before writing
+it over the file. A backup of the original is kept until the new content has been written and
+read back. If writing fails, the original is put back right away. If the app is killed or the
+phone loses power in the middle, the file can stay cut off until the app next runs, and then the
+original is put back. Uninstalling the app or clearing its data before that removes the backup.
+Playlists are matched by name, so the same playlist is never listed twice, and a new position
+replaces the old one. Android only
+lets the app change files it saved itself, so after reinstalling the app, older files are left
+as they are.
+
+## Building
+
+You need JDK 17 and the Android SDK with platform 35. Point `ANDROID_HOME` at the SDK, or set
+`sdk.dir` in `local.properties`.
+
+On macOS or Linux:
+
+```sh
+./gradlew assembleDebug
+```
+
+On Windows:
+
+```bat
+gradlew.bat assembleDebug
+```
+
+The APKs are written to `app/build/outputs/apk/debug/`, one for `arm64-v8a` and one for
+`x86_64`.
+
+`./gradlew assembleRelease` builds a shrunk release APK. It is unsigned unless signing settings
+are given, either as the environment variables `TANUKI_STORE_FILE`, `TANUKI_STORE_PASSWORD`,
+`TANUKI_KEY_ALIAS`, and `TANUKI_KEY_PASSWORD`, or as a properties file with the keys
+`storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. The properties file is
+`tanuki-downloader.properties` in the project folder unless `TANUKI_SIGNING_PROPERTIES` names
+another file. Git ignores that file name, so keys never end up in the repository.
+
+### Versions
+
+The version is the UTC time of the build, so nobody has to pick a number:
+
+- Release builds, made with `-Ptanuki.release=true`, are named like `2026.12.28-0640`. The matching
+  release tag is `v2026.12.28-0640`. In PowerShell, put quotes around the whole option.
+- All other builds are named like `20261228T064012Z`, so they can't be mistaken for a release.
+
+Android's internal version code is the number of seconds from the start of 2020 (UTC) to the same
+moment. It always goes up, so a newer build installs over an older one signed with the same key.
+The APK file names carry the version too.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for tests.
+
+## License
+
+Tanuki Downloader is free software under the [GNU General Public License version 3](LICENSE).
+It includes yt-dlp, Python, FFmpeg, QuickJS, youtubedl-android, AndroidX, and other libraries
+under their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

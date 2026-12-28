@@ -1,0 +1,48 @@
+# Agent notes
+
+Tanuki Downloader is a single-module Android app (Kotlin, Jetpack Compose) in `app/`. Package
+and app ID: `io.takasoft.tanukidownloader`. Read [README.md](README.md) for behavior and
+[CONTRIBUTING.md](CONTRIBUTING.md) for scope rules.
+
+## Commands
+
+Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are required.
+
+- Build: `./gradlew assembleDebug`
+- Unit tests and lint: `./gradlew lintDebug testDebugUnitTest`
+- Release gate (all offline device tests, on the project's own emulator):
+  `python scripts/release_gate.py`. For quick work, add
+  `--tests <ClassName> --debug --keep-emulator`. Setup and options are in
+  [CONTRIBUTING.md](CONTRIBUTING.md#release-gate).
+- Release build: `./gradlew "-Ptanuki.release=true" assembleRelease`
+
+## Where things are
+
+- `DownloadViewModel.kt`: the queue, previews, playlists, and each download from start to save.
+- `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
+  runs the daily automatic yt-dlp update.
+- `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs
+  them, including adding a playlist line to a file that is already saved. `SavedFileRewriter.kt`
+  writes that file so a kill or power loss can be undone on the next start.
+- `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
+- `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
+- `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
+- `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
+  drives the UI. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
+  other app that Play and Share are tested with.
+
+## Rules
+
+- The grouping tag format in the README's Playlist tags section is read by other apps. Don't
+  change it. Never write the playlist name into album or the position into track.
+- Playlist titles and other page text are untrusted. Pass them to FFmpeg as separate
+  arguments, never inside yt-dlp templates or regular expressions.
+- A failed cover art fetch or tag rewrite must never fail the download or lose the original.
+- No player, library, or audio analysis code. No accounts, cookies, analytics, or proprietary
+  dependencies. Dependencies only from Google Maven and Maven Central.
+- No binaries in the repo except the Gradle wrapper jar, and no real media in tests or
+  screenshots.
+- A plain checkout must build without any signing key.
+- The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand.
+- The full gate must pass on the exact commit being released. Investigate a failure instead of
+  running it again for a pass. New user-facing features need a journey test.

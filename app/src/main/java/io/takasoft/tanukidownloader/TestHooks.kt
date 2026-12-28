@@ -1,0 +1,36 @@
+package io.takasoft.tanukidownloader
+
+/**
+ * Lets device tests point the app at a local fixture server, so they run whole user journeys
+ * offline and don't depend on YouTube being reachable.
+ *
+ * Every field is null in normal use and nothing in the app sets them. Each one replaces exactly one
+ * network source, and everything after that point (yt-dlp, FFmpeg, MediaStore) runs as it does for
+ * users. See "Tests" in the README.
+ */
+internal object TestHooks {
+    /** Maps a YouTube video link to the address yt-dlp downloads instead. */
+    @Volatile var videoSource: ((youtubeUrl: String) -> String)? = null
+
+    /**
+     * Answers yt-dlp's flat playlist listing (`--dump-single-json`) for a playlist link, in the same
+     * JSON shape. yt-dlp's YouTube playlist extractor needs YouTube, so this is the one step a fixture
+     * replaces rather than redirects. The playlist's videos still download through [videoSource].
+     */
+    @Volatile var playlistJson: ((playlistUrl: String, limit: Int?) -> String)? = null
+
+    /**
+     * Replaces both `https://www.youtube.com` for oEmbed answers (`/oembed`) and `https://i.ytimg.com`
+     * for thumbnails (`/vi/<id>/hqdefault.jpg`) in link previews and audio cover art.
+     */
+    @Volatile var previewBase: String? = null
+
+    /** Changes the arguments of the app's own FFmpeg tag steps, so tests can make one run without end. */
+    @Volatile var ffmpegArguments: ((List<String>) -> List<String>)? = null
+
+    /**
+     * Called at each point of writing new tags into an already saved file. Tests throw or kill the
+     * process there to check that the original comes back.
+     */
+    @Volatile var onRewriteStep: ((RewriteStep) -> Unit)? = null
+}
