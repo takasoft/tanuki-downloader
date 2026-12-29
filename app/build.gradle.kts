@@ -23,8 +23,26 @@ abstract class BuildTimeSource : ValueSource<Long, ValueSourceParameters.None> {
     override fun obtain(): Long = Instant.now().epochSecond
 }
 
+/**
+ * The release gate repeats the time of its last test build with `-Ptanuki.testBuildTime=<seconds>` when only the
+ * device tests changed. A new time would be a new version, and Gradle would build the whole app again for it.
+ * Every other build must get its own time, so this accepts nothing but the gate's own two tasks.
+ */
+fun repeatedTestBuildTime(now: Long): Long? {
+    val value = providers.gradleProperty("tanuki.testBuildTime").orNull ?: return null
+    val type = providers.gradleProperty("tanuki.testBuildType").orNull?.replaceFirstChar(Char::uppercase)
+    val onlyDeviceTests = type in setOf("Debug", "Release") && !providers.gradleProperty("tanuki.release").isPresent &&
+        gradle.startParameter.taskNames.toSet() == setOf("assemble$type", "assemble${type}AndroidTest")
+    val time = value.toLongOrNull()
+    if (!onlyDeviceTests || time == null || time > now) {
+        throw GradleException("tanuki.testBuildTime is only for the release gate's device test builds. Build without it.")
+    }
+    return time
+}
+
 // Read once, so the version name, version code, and APK names of both ABIs always agree.
-val buildTime: Instant = Instant.ofEpochSecond(providers.of(BuildTimeSource::class) {}.get())
+val buildTime: Instant = Instant.ofEpochSecond(
+    providers.of(BuildTimeSource::class) {}.get().let { now -> repeatedTestBuildTime(now) ?: now })
 fun utc(pattern: String): String =
     DateTimeFormatter.ofPattern(pattern, Locale.ROOT).withZone(ZoneOffset.UTC).format(buildTime)
 

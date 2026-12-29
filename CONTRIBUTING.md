@@ -38,15 +38,19 @@ avdmanager create avd --name TanukiDownloader --device pixel_7 --package "system
 python scripts/release_gate.py
 ```
 
-This builds the shrunk release app, starts the emulator, runs every offline device test, and shuts
-the emulator down again. It needs Python 3 and the `ANDROID_HOME` and `JAVA_HOME` environment
+This builds the shrunk release app while the emulator starts, runs every offline device test, and
+shuts the emulator down again. It needs Python 3 and the `ANDROID_HOME` and `JAVA_HOME` environment
 variables. It writes a summary with every result, every skipped test with its reason, and a
 screenshot and log for each failure under `app/build/release-gate/`.
 
 Useful options:
 
-- `--tests DownloadJourneyTest --debug --keep-emulator` for quick work on one part. Add
-  `--skip-build` to test the same build again.
+- `--tests DownloadJourneyTest --keep-emulator` for quick work on one part. The next run then finds
+  the emulator ready, and builds and installs only what changed. After a change to the device tests
+  alone, the app keeps its version, so Gradle doesn't build it again. Add `--debug` for the debug
+  build, which is quicker to build when the app itself changes.
+- `--stop-emulator` shuts that emulator down when you are done.
+- `--skip-build` tests the last build again, whatever changed since.
 - `--serial <serial>` for another device. On a phone the backup and restore test is skipped,
   because it removes the app first.
 - `--live` also tries real YouTube. Those results are listed but never fail the gate, because
@@ -60,6 +64,14 @@ Rules for the gate:
   hide one. Only a failure of the emulator itself, which the gate reports separately, starts over.
 - A new feature that users can see needs a journey: a test that uses the app's real screen and
   checks the saved file, like the ones in `DownloadJourneyTest`.
+
+The gate turns moving animations off on the emulator. It draws in software, and a moving progress bar
+there slows the downloads down a lot. If a test needs animations, for example because it measures how
+quickly the screen reacts, mark it with `@WithAnimations`. The gate runs those tests with animations on.
+
+If a failure's screenshot is black, the app had no screen open. The small emulator image has an empty,
+black home screen. The text file next to the picture names the app that was on screen. To see why a
+test is slow, look for `TanukiWait` in the log. It has the length of every wait.
 
 Some tests only run when asked for, with `adb shell am instrument -e <name> <value>`:
 

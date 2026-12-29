@@ -37,6 +37,7 @@ class ReleaseJourneyTest : Journey() {
      * thumbnail as cover art, and both downloads stay in the history after the app reopens.
      */
     @Test
+    @WithAnimations
     fun pastedAndSharedLinksDownloadAndStayInTheHistory() {
         val tag = Fixtures.tag()
         val songId = Fixtures.videoId()

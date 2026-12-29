@@ -187,6 +187,7 @@ class DownloadEntryJourneyTest : Journey() {
      * This measures the app's main thread, because an emulator can't tell how smooth a phone looks.
      */
     @Test
+    @WithAnimations
     fun aLongHistoryLoadsOnlyWhatIsOnScreen() {
         val tag = Fixtures.tag()
         val ids = writeHistory(200, tag)

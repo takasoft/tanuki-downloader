@@ -3,6 +3,8 @@ package io.takasoft.tanukidownloader
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.SystemClock
+import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -29,11 +31,13 @@ object Fixtures {
     fun ffmpeg(context: Context, work: File, vararg args: String) {
         work.mkdirs()
         val log = File(work, "ffmpeg-fixture.log")
+        val started = SystemClock.elapsedRealtime()
         val process = BundledFfmpeg.command(context, work, listOf("-nostdin", "-y", "-loglevel", "error") + args)
             .redirectErrorStream(true).redirectOutput(log).start()
         try {
             assertTrue("FFmpeg timed out", process.waitFor(90, TimeUnit.SECONDS))
             assertEquals(log.readText(), 0, process.exitValue())
+            Log.d(UiDriver.WAIT_TAG, "${SystemClock.elapsedRealtime() - started} ms: FFmpeg ${args.joinToString(" ")}")
         } finally {
             if (process.isAlive) process.destroyForcibly()
         }

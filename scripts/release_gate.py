@@ -5,11 +5,18 @@
     python scripts/release_gate.py --live     # also try real YouTube, reported but never blocking
 
 The gate starts the project's own emulator (see CONTRIBUTING.md) when it isn't running, waits until it
-has settled, and shuts it down again at the end, also after a failure or Ctrl+C. `--serial` uses
-another device, and `--keep-emulator` leaves a started emulator running.
+has settled, and shuts it down again at the end, also after a failure or Ctrl+C. The emulator boots
+while Gradle builds, but the tests wait for both. `--serial` uses another device, `--keep-emulator`
+leaves a started emulator running, and `--stop-emulator` shuts that one down later.
 
 The app and its test APK come from one Gradle run and are signed with the standard Android debug key.
-All tests that can run together do. Then come the tests that need something in between: killing the
+The full gate always builds and installs both. A run with `--tests` skips what can't have changed. If
+every file that goes into the build is the same as last time, it uses the last APKs. If only the device
+tests changed, Gradle gets the last build's time again, because a new time is a new version and would
+build the whole app again. An APK that is already on the device, byte for byte, isn't installed again.
+
+All tests that can run together do, without moving animations, which are slow to draw on an emulator. The
+ones that need animations follow. Then come the tests that need something in between: killing the
 app during a tag write, a download, and a conversion, Wi-Fi connecting while the app is not running and
 after a restart of the emulator, installing the app again as an update, and a
 backup and restore. Restoring removes the app first, so that part runs on emulators only.
@@ -26,11 +33,13 @@ beginning. Only the standard library is used. ANDROID_HOME and JAVA_HOME must be
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -52,6 +61,8 @@ WINDOWS = os.name == "nt"
 HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 GROUP_LIMIT = 60 * 60
 EMULATOR_RESTARTS = 2
+VERSION_EPOCH = 1577836800  # The app's version code counts seconds from the start of 2020 (UTC).
+DEVICE_TESTS = ROOT / "app" / "src" / "androidTest"
 
 
 class GateError(Exception):
@@ -111,13 +122,11 @@ class Device:
             return False
         return state.stdout.strip() == "device"
 
-    def start(self, avd: str) -> None:
-        """Uses the device if it is there, or starts [avd] on the port in the serial."""
+    def launch(self, avd: str) -> None:
+        """Uses the device if it is there, or starts [avd] on the port in the serial without waiting for it."""
         if self.alive():
             if self.is_emulator:
-                running = self.run("emu", "avd", "name").splitlines()[0].strip()
-                if running != avd:
-                    raise GateError(f"{self.serial} is running {running}, not {avd}. Pass --avd or --serial.")
+                self.check_avd(avd)
             say(f"Using {self.serial}, which was already running. It stays running.")
             return
         if not self.is_emulator:
@@ -134,16 +143,36 @@ class Device:
             [program, "-avd", avd, "-port", self.serial.removeprefix("emulator-"), "-no-window", "-no-audio",
              "-no-boot-anim", "-no-snapshot", "-gpu", "swiftshader_indirect", "-memory", "4096", "-cores", "4"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **options)
+
+    def check_avd(self, avd: str) -> None:
+        running = self.run("emu", "avd", "name").splitlines()[0].strip()
+        if running != avd:
+            raise GateError(f"{self.serial} is running {running}, not {avd}. Pass --avd or --serial.")
+
+    def start(self, avd: str) -> None:
+        """Waits until the device from [launch] is ready, and starts it again if it is gone."""
+        if self.emulator is None:
+            if self.alive():
+                return
+            self.launch(avd)
         started = time.time()
         while time.time() - started < 600:
             if self.emulator.poll() is not None:
                 raise EmulatorDied(f"the emulator ended with code {self.emulator.returncode} while starting")
             if self.alive() and self.shell("getprop sys.boot_completed") == "1":
-                say(f"Booted after {time.time() - started:.0f} s")
+                say(f"Booted, after waiting for {time.time() - started:.0f} s")
                 self.settle()
                 return
             time.sleep(2)
         raise EmulatorDied("the emulator did not start within 10 minutes")
+
+    def animations(self, on: bool) -> None:
+        """
+        Turns moving animations on or off, on an emulator only. It draws in software, so a progress bar that moves
+        during a download takes so much CPU time that yt-dlp needs about twice as long.
+        """
+        if self.is_emulator:
+            self.shell(f"settings put global animator_duration_scale {int(on)}")
 
     def restart(self) -> None:
         """Restarts Android and waits until it is up again."""
@@ -181,19 +210,45 @@ class Device:
             else f"CPU use did not settle within {limit:.0f} s, going on")
 
     def stop(self) -> None:
-        """Shuts down the emulator, but only one that [start] started."""
+        """Shuts down the emulator, but only one that [launch] started."""
         emulator, self.emulator = self.emulator, None
         if emulator is None or emulator.poll() is not None:
             return
-        say(f"Shutting down {self.serial}")
+        self.power_off()
         try:
-            subprocess.run(self.adb + ["emu", "kill"], capture_output=True, timeout=30, **HIDDEN)
-            emulator.wait(timeout=60)
+            emulator.wait(timeout=30)
         except subprocess.TimeoutExpired:
             if WINDOWS:
                 subprocess.run(["taskkill", "/PID", str(emulator.pid), "/T", "/F"], capture_output=True, **HIDDEN)
             else:
                 os.killpg(emulator.pid, signal.SIGKILL)
+
+    def power_off(self) -> bool:
+        """
+        Lets Android shut down by itself, so everything is written to its disk before the emulator ends. An
+        emulator that is still starting or doesn't react is ended through its console. Returns whether it is gone.
+        """
+
+        def gone(seconds: float) -> bool:
+            end = time.time() + seconds
+            while time.time() < end:
+                # The emulator holds this port for as long as it runs, also while Android isn't up.
+                try:
+                    socket.create_connection(("127.0.0.1", int(self.serial.removeprefix("emulator-"))), timeout=2).close()
+                except OSError:
+                    return True
+                time.sleep(1)
+            return False
+
+        say(f"Shutting down {self.serial}")
+        for command in ([["shell", "reboot", "-p"]] if self.alive() else []) + [["emu", "kill"]]:
+            try:
+                subprocess.run(self.adb + command, capture_output=True, timeout=30, **HIDDEN)
+            except subprocess.TimeoutExpired:
+                continue
+            if gone(60):
+                return True
+        return False
 
 
 @dataclass
@@ -204,44 +259,104 @@ class Build:
     version_code: int
     app: Path
     test: Path
+    origin: str
 
 
 def describe_commit() -> str:
     return git("rev-parse", "HEAD") + (" with uncommitted changes" if git("status", "--porcelain") else "")
 
 
-def build(kind: str, abi: str, skip: bool, out: Path) -> Build:
-    """Builds both APKs, or finds the last ones, and makes sure that they belong together."""
-    name = kind.capitalize()
-    built = OUTPUT / f"built-{kind}.json"
-    if not skip:
-        say(f"Building the {kind} app and its tests")
-        debug_key = Path.home() / ".android" / "debug.keystore"
-        if not debug_key.exists():
-            debug_key.parent.mkdir(exist_ok=True)
-            keytool = Path(os.environ["JAVA_HOME"]) / "bin" / ("keytool.exe" if WINDOWS else "keytool")
-            subprocess.run([str(keytool), "-genkeypair", "-keystore", str(debug_key), "-storepass", "android",
-                            "-keypass", "android", "-alias", "androiddebugkey", "-keyalg", "RSA", "-validity", "10000",
-                            "-dname", "CN=Android Debug,O=Android,C=US"], check=True, capture_output=True, **HIDDEN)
-        # Test builds never use a real release key, even when one is set up on this computer.
-        environment = os.environ | {"TANUKI_STORE_FILE": str(debug_key), "TANUKI_STORE_PASSWORD": "android",
-                                    "TANUKI_KEY_ALIAS": "androiddebugkey", "TANUKI_KEY_PASSWORD": "android"}
-        commit = describe_commit()
-        built.unlink(missing_ok=True)
-        gradle = str(ROOT / ("gradlew.bat" if WINDOWS else "gradlew"))
-        result = subprocess.run([gradle, "--console=plain", f"-Ptanuki.testBuildType={kind}", f"assemble{name}",
-                                 f"assemble{name}AndroidTest"], cwd=ROOT, env=environment, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                errors="replace", **HIDDEN)
-        (out / "gradle.txt").write_text(result.stdout, encoding="utf-8")
-        if result.returncode:
-            print("\n".join(result.stdout.splitlines()[-40:]))
-            raise GateError("The build failed. See gradle.txt.")
-        built.write_text(json.dumps({"commit": commit}), encoding="utf-8")
-    if not built.exists():
-        raise GateError(f"There is no {kind} build from the gate yet. Run without --skip-build.")
+def file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    # Gradle's own list names the files of the last build. Older APKs can still be in the folder.
+
+def input_hashes(environment: dict[str, str]) -> dict[str, str]:
+    """
+    One hash of everything that goes into the app, and one of the device tests. They cover names and contents
+    instead of dates, so they notice a deleted file and ignore a branch switch there and back. Unit tests and
+    documents are left out, because they are in neither APK.
+    """
+    left_out = {ROOT / "app" / "build", ROOT / "app" / "src" / "test", DEVICE_TESTS,
+                *(ROOT / "buildSrc" / name for name in ("build", ".gradle", ".kotlin"))}
+
+    def files(folder: Path, skip: set[Path]) -> list[Path]:
+        found = []
+        for parent, folders, names in os.walk(folder):
+            folders[:] = [name for name in folders if Path(parent, name) not in skip]
+            found += [Path(parent, name) for name in names]
+        return found
+
+    gradle_home = Path(environment.get("GRADLE_USER_HOME") or Path.home() / ".gradle")
+    app = [p for name in ("app", "buildSrc", "gradle") for p in files(ROOT / name, left_out)]
+    app += [p for p in ROOT.iterdir() if p.is_file() and (p.suffix in (".kts", ".properties") or p.name.startswith("gradlew"))]
+    app += [p for p in (gradle_home / "gradle.properties", gradle_home / "init.gradle", gradle_home / "init.gradle.kts",
+                        Path(environment["TANUKI_STORE_FILE"]), Path(environment["JAVA_HOME"]) / "release") if p.is_file()]
+    app += files(gradle_home / "init.d", set())
+    settings = sorted((k, v) for k, v in environment.items()
+                      if k.startswith(("ORG_GRADLE_PROJECT_", "TANUKI_")) or k in ("GRADLE_OPTS", "JAVA_OPTS", "ANDROID_HOME"))
+
+    def combined(paths: list[Path], extra: str = "") -> str:
+        lines = sorted(f"{p.relative_to(ROOT).as_posix() if p.is_relative_to(ROOT) else p} {file_hash(p)}" for p in paths)
+        return hashlib.sha256("\n".join([extra, *lines]).encode()).hexdigest()
+
+    return {"app": combined(app, repr(settings)), "tests": combined(files(DEVICE_TESTS, set()))}
+
+
+def build(kind: str, abi: str, skip: bool, reuse: bool, out: Path) -> Build:
+    """
+    Builds both APKs and keeps copies of them. With [reuse], the last copies are used again if no input changed,
+    and the app keeps its version if only the device tests changed. [skip] uses the last copies in any case.
+    """
+    name = kind.capitalize()
+    # Any other Gradle build replaces the files in Gradle's own folder. Only the gate writes these copies, and
+    # their hashes show that they are complete.
+    copies = OUTPUT / "apks" / kind
+    app_copy, test_copy, record = copies / "app.apk", copies / "test.apk", copies / "build.json"
+    last = json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
+    if last and (last["abi"] != abi or not app_copy.exists() or not test_copy.exists()
+                 or [file_hash(app_copy), file_hash(test_copy)] != last["apks"]):
+        last = None
+
+    def result(facts: dict, origin: str) -> Build:
+        return Build(kind, facts["commit"], facts["version_name"], facts["version_code"], app_copy, test_copy, origin)
+
+    if skip:
+        if not last:
+            raise GateError(f"There is no {kind} build for {abi} from the gate yet. Run without --skip-build.")
+        return result(last, "the last build, because of --skip-build")
+
+    debug_key = Path.home() / ".android" / "debug.keystore"
+    if not debug_key.exists():
+        debug_key.parent.mkdir(exist_ok=True)
+        keytool = Path(os.environ["JAVA_HOME"]) / "bin" / ("keytool.exe" if WINDOWS else "keytool")
+        subprocess.run([str(keytool), "-genkeypair", "-keystore", str(debug_key), "-storepass", "android",
+                        "-keypass", "android", "-alias", "androiddebugkey", "-keyalg", "RSA", "-validity", "10000",
+                        "-dname", "CN=Android Debug,O=Android,C=US"], check=True, capture_output=True, **HIDDEN)
+    # Test builds never use a real release key, even when one is set up on this computer.
+    environment = os.environ | {"TANUKI_STORE_FILE": str(debug_key), "TANUKI_STORE_PASSWORD": "android",
+                                "TANUKI_KEY_ALIAS": "androiddebugkey", "TANUKI_KEY_PASSWORD": "android"}
+    inputs = input_hashes(environment)
+    if reuse and last and last["inputs"] == inputs:
+        say(f"Nothing changed since the last {kind} build, so its APKs are used again")
+        return result(last, "the last build, because nothing changed")
+    same_app = reuse and last is not None and last["inputs"]["app"] == inputs["app"]
+    say(f"Building the {kind} app and its tests" + (". Only the tests changed, so the app keeps its version" if same_app else ""))
+    commit = describe_commit()
+    record.unlink(missing_ok=True)
+    gradle = str(ROOT / ("gradlew.bat" if WINDOWS else "gradlew"))
+    command = [gradle, "--console=plain", f"-Ptanuki.testBuildType={kind}", f"assemble{name}", f"assemble{name}AndroidTest"]
+    if same_app:
+        command.append(f"-Ptanuki.testBuildTime={VERSION_EPOCH + last['version_code']}")
+    started = time.time()
+    done = subprocess.run(command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **HIDDEN)
+    (out / "gradle.txt").write_text(done.stdout, encoding="utf-8")
+    if done.returncode:
+        print("\n".join(done.stdout.splitlines()[-40:]))
+        raise GateError("The build failed. See gradle.txt.")
+    say(f"Built after {time.time() - started:.0f} s")
+
+    # Gradle's own list names the files of this build. Older APKs can still be in the folder.
     outputs = ROOT / "app" / "build" / "outputs" / "apk"
     app_folder, test_folder = outputs / kind, outputs / "androidTest" / kind
     elements = json.loads((app_folder / "output-metadata.json").read_text(encoding="utf-8"))["elements"]
@@ -251,18 +366,24 @@ def build(kind: str, abi: str, skip: bool, out: Path) -> Build:
     test = json.loads((test_folder / "output-metadata.json").read_text(encoding="utf-8"))["elements"][0]
     if app["versionName"] not in test["outputFile"]:
         raise GateError(f"{test['outputFile']} was not built together with {app['outputFile']}.")
-    commit = json.loads(built.read_text(encoding="utf-8"))["commit"]
-    # Another build during the run would replace the files, so the gate installs its own copies.
-    copies = OUTPUT / "apks"
-    copies.mkdir(exist_ok=True)
-    app_copy = shutil.copy2(app_folder / app["outputFile"], copies / "app.apk")
-    test_copy = shutil.copy2(test_folder / test["outputFile"], copies / "test.apk")
-    return Build(kind, commit, app["versionName"], app["versionCode"], Path(app_copy), Path(test_copy))
+    if same_app and app["versionCode"] != last["version_code"]:
+        raise GateError(f"The app has version code {app['versionCode']} instead of {last['version_code']}.")
+    copies.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(app_folder / app["outputFile"], app_copy)
+    shutil.copy2(test_folder / test["outputFile"], test_copy)
+    # If files changed during the build, nobody knows which version Gradle read, so the next run builds them again.
+    after = input_hashes(environment)
+    inputs = {part: value if after[part] == value else "changed during the build" for part, value in inputs.items()}
+    facts = {"commit": commit, "abi": abi, "version_name": app["versionName"], "version_code": app["versionCode"],
+             "inputs": inputs, "apks": [file_hash(app_copy), file_hash(test_copy)]}
+    record.write_text(json.dumps(facts, indent=1), encoding="utf-8")
+    return result(facts, "the app of the last build with new tests" if same_app else "new")
 
 
 class Gate:
-    def __init__(self, device: Device, build_: Build, out: Path):
+    def __init__(self, device: Device, build_: Build, out: Path, reuse: bool):
         self.device = device
+        self.reuse = reuse
         self.build = build_
         self.out = out
         self.results: list[Result] = []
@@ -275,9 +396,17 @@ class Gate:
                 if "UPDATE_INCOMPATIBLE" in output else ""
             raise GateError(f"Could not install {apk.name}: {output.strip()[-300:]}{hint}")
 
+    def has(self, package: str, apk: Path) -> bool:
+        """Whether [package] is installed from exactly this file."""
+        paths = re.findall(r"^package:(\S+)$", self.device.shell(f"pm path {package}"), re.MULTILINE)
+        return len(paths) == 1 and self.device.shell(f"sha256sum {paths[0]}").partition(" ")[0] == file_hash(apk)
+
     def install_both(self) -> None:
-        self.install(self.build.app)
-        self.install(self.build.test)
+        for package, apk in ((PACKAGE, self.build.app), (TEST_PACKAGE, self.build.test)):
+            if self.reuse and self.has(package, apk):
+                say(f"{package} is already installed from the same APK")
+            else:
+                self.install(apk)
         code = re.search(r"versionCode=(\d+)", self.device.shell(f"dumpsys package {PACKAGE}"))
         if code is None or int(code[1]) != self.build.version_code:
             raise GateError(f"The device has version code {code and code[1]}, not {self.build.version_code}.")
@@ -372,6 +501,17 @@ class Gate:
                 (folder / f"{name}.png").write_bytes(shot.stdout)
             result.files = sorted(f"failures/{f.name}" for f in folder.glob(f"{name}.*"))
 
+    def together(self, part: str, arguments: dict[str, str]) -> None:
+        """Runs tests in one go, and then those of them that need animations, in a process that starts with them on."""
+        marker = f"{PACKAGE}.WithAnimations"
+        without = ",".join(filter(None, [arguments.get("notAnnotation"), marker]))
+        self.results += self.instrument(part, arguments | {"notAnnotation": without})
+        self.device.animations(True)
+        try:
+            self.results += self.instrument(f"{part}-animated", arguments | {"annotation": marker})
+        finally:
+            self.device.animations(False)
+
     def step(self, test: str, argument: str, step: str, crash_expected: bool = False) -> bool:
         """Runs one step of a test that has something in between. Returns whether it worked."""
         results = self.instrument(f"{test}-{step}", {"class": f"{PACKAGE}.{test}", argument: step},
@@ -452,8 +592,7 @@ class Gate:
         self.install_both()
         listed = self.instrument("list", {"log": "true"}, quiet=True)
         say(f"Running {len(listed)} tests, some of them in steps")
-        self.results += self.instrument(
-            "together", {"notAnnotation": f"{PACKAGE}.LiveNetwork,{PACKAGE}.SeparateRun"})
+        self.together("together", {"notAnnotation": f"{PACKAGE}.LiveNetwork,{PACKAGE}.SeparateRun"})
         self.killed("KilledWriteTest", "killedWrite")
         self.killed("KilledDownloadTest", "killedDownload")
         self.killed("KilledConversionTest", "killedConversion")
@@ -479,7 +618,7 @@ class Gate:
             if not tests:
                 return
         names = ",".join(t if "." in t.split("#")[0] else f"{PACKAGE}.{t}" for t in tests.split(","))
-        self.results += self.instrument("some", {"class": names})
+        self.together("some", {"class": names})
 
 
 def write_summary(out: Path, gate: Gate, partial: bool, deaths: list[str], minutes: float, device_name: str) -> bool:
@@ -501,6 +640,7 @@ def write_summary(out: Path, gate: Gate, partial: bool, deaths: list[str], minut
 
     lines = [f"# Release gate: {title}", "",
              f"- Build: {build_.kind}, version {build_.version_name} (code {build_.version_code})",
+             f"- APKs: {build_.origin}",
              f"- Commit: {build_.commit}", f"- Device: {device_name}",
              f"- Result: {len(tests - failed - skipped)} tests passed, {len(failed)} failed, {len(skipped)} skipped "
              f"in {minutes:.1f} minutes",
@@ -522,6 +662,22 @@ def write_summary(out: Path, gate: Gate, partial: bool, deaths: list[str], minut
     return passed
 
 
+def stop_emulator(device: Device, avd: str) -> int:
+    try:
+        if not device.is_emulator:
+            raise GateError(f"{device.serial} is not an emulator.")
+        if not device.alive():
+            say(f"{device.serial} is not running")
+            return 0
+        device.check_avd(avd)
+        if not device.power_off():
+            raise GateError(f"{device.serial} did not shut down.")
+        return 0
+    except (GateError, EmulatorDied) as error:
+        say(f"Not stopped: {error}")
+        return 2
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--debug", action="store_true", help="Test the debug build instead of the shrunk release build")
@@ -529,8 +685,9 @@ def main() -> int:
     parser.add_argument("--avd", default="TanukiDownloader", help="The emulator to start (default: %(default)s)")
     parser.add_argument("--serial", default="emulator-5564", help="The device to use (default: %(default)s)")
     parser.add_argument("--tests", help="Only these tests, for example TagWriterDeviceTest. Not a full gate")
-    parser.add_argument("--skip-build", action="store_true", help="Use the APKs from the gate's last build")
+    parser.add_argument("--skip-build", action="store_true", help="Use the APKs from the gate's last build, whatever changed")
     parser.add_argument("--keep-emulator", action="store_true", help="Leave an emulator the gate started running")
+    parser.add_argument("--stop-emulator", action="store_true", help="Only shut down an emulator that was left running")
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
@@ -538,16 +695,20 @@ def main() -> int:
         sys.exit("Set ANDROID_HOME to the Android SDK folder and JAVA_HOME to a JDK 17.")
 
     started = time.time()
+    device = Device(Path(os.environ["ANDROID_HOME"]), args.serial)
+    if args.stop_emulator:
+        return stop_emulator(device, args.avd)
     out = OUTPUT / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out.mkdir(parents=True)
-    device = Device(Path(os.environ["ANDROID_HOME"]), args.serial)
     deaths: list[str] = []
     try:
-        # Build before the emulator starts, so they don't compete for the CPU. Emulators here are x86_64.
+        # The emulator boots while Gradle builds. Its tests start after both, once its CPU use has settled.
+        device.launch(args.avd)
+        # Emulators here are x86_64.
         abi = "x86_64" if device.is_emulator else device.shell("getprop ro.product.cpu.abi")
-        build_ = build("debug" if args.debug else "release", abi, args.skip_build, out)
+        build_ = build("debug" if args.debug else "release", abi, args.skip_build, reuse=bool(args.tests), out=out)
         while True:
-            gate = Gate(device, build_, out)
+            gate = Gate(device, build_, out, reuse=bool(args.tests))
             try:
                 device.start(args.avd)
                 device_name = f"Android {device.shell('getprop ro.build.version.release')}, " \
@@ -555,6 +716,7 @@ def main() -> int:
                 # Test images don't draw the screen unless asked, which would leave screenshots blank.
                 if device.is_emulator:
                     device.shell("setprop debug.hwui.drawing_enabled 1")
+                    device.animations(False)
                 if args.tests:
                     gate.run_some(args.tests)
                 else:

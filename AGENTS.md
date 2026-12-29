@@ -11,8 +11,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - Build: `./gradlew assembleDebug`
 - Unit tests and lint: `./gradlew lintDebug testDebugUnitTest`
 - Release gate (all offline device tests, on the project's own emulator):
-  `python scripts/release_gate.py`. For quick work, add
-  `--tests <ClassName> --debug --keep-emulator`. Setup and options are in
+  `python scripts/release_gate.py`. For quick work, add `--tests <ClassName> --keep-emulator`, and
+  run it with `--stop-emulator` when you are done. Setup and options are in
   [CONTRIBUTING.md](CONTRIBUTING.md#release-gate).
 - Release build: `./gradlew "-Ptanuki.release=true" assembleRelease`
 
@@ -54,6 +54,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - No binaries in the repo except the Gradle wrapper jar, and no real media in tests or
   screenshots.
 - A plain checkout must build without any signing key.
-- The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand.
+- The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand. Only the
+  release gate may repeat the time of its last test build, and Gradle refuses that in any other build.
 - The full gate must pass on the exact commit being released. Investigate a failure instead of
   running it again for a pass. New user-facing features need a journey test.

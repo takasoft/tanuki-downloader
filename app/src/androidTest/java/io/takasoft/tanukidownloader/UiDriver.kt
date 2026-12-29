@@ -24,6 +24,9 @@ class UiDriver(private val instrumentation: Instrumentation) {
     companion object {
         /** Lookups poll, so a generous limit costs nothing when the app is quick and absorbs a busy host. */
         const val DEFAULT_TIMEOUT_MS = 20_000L
+
+        /** Every wait is logged under this tag, to see where a slow test spends its time. */
+        const val WAIT_TAG = "TanukiWait"
     }
 
     /**
@@ -48,11 +51,17 @@ class UiDriver(private val instrumentation: Instrumentation) {
 
     /** Polls [condition] until it returns a value or [timeoutMs] passes. */
     fun <T : Any> waitFor(description: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, condition: () -> T?): T {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started + timeoutMs
+        var looks = 0
         do {
+            looks++
             try {
                 dismissSystemNotResponding()
-                condition()?.let { return it }
+                condition()?.let {
+                    Log.d(WAIT_TAG, "${SystemClock.elapsedRealtime() - started} ms, $looks looks: $description")
+                    return it
+                }
             } catch (_: IllegalStateException) {
                 // The window can change while its tree is read. Read it again.
             }
@@ -198,7 +207,8 @@ class UiDriver(private val instrumentation: Instrumentation) {
             Log.w("TanukiDownloader", "could not take a screenshot", e)
         }
         val outline = buildString {
-            root()?.let { outline(it, 0, this) } ?: append("(no active window)\n")
+            // The small test image has an empty, black home screen, so without the app a black picture is right.
+            root()?.let { append("Active window: ${it.packageName}\n"); outline(it, 0, this) } ?: append("(no active window)\n")
         }
         File(directory, "$name.txt").writeText(outline)
     }
