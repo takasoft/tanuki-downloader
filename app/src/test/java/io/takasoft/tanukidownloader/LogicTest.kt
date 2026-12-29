@@ -401,6 +401,12 @@ class LogicTest {
         val rejected = DownloadBatch.plan("https://vimeo.com/1 https://example.com/2")
         assertTrue(rejected.urls.isEmpty())
         assertTrue(rejected.summary.startsWith("Nothing was queued. Skipped 2:"))
+        // Downloading a link whose video only waits starts that entry. Adding it again is a duplicate.
+        val waiting = DownloadBatch.plan("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb", setOf("aaaaaaaaaaa"), setOf("aaaaaaaaaaa"))
+        assertEquals(listOf("aaaaaaaaaaa"), waiting.started)
+        assertEquals("Queued 2 downloads in order.", waiting.summary)
+        assertTrue(DownloadBatch.plan("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb", setOf("aaaaaaaaaaa"))
+            .summary(wait = true).startsWith("Added 1 download to the queue. Skipped 1:"))
     }
 
     @Test fun sequentialQueueRunsInOrderAndIsolatesFailureAndCancellation() = runBlocking {

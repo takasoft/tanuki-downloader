@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,23 @@ internal fun ParallelDownloadsDialog(current: Int, onDismiss: () -> Unit, onSele
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}
+
+/** The switch for starting waiting downloads by themselves. It is saved at once, so Done only closes the dialog. */
+@Composable
+internal fun StartOnWifiDialog(enabled: Boolean, onChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.start_on_wifi)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.start_on_wifi_text))
+                PreviewSwitch(stringResource(R.string.start_on_wifi), enabled, onChange, "startOnWifiSetting")
+                Text(stringResource(R.string.start_on_wifi_note), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
     )
 }
 

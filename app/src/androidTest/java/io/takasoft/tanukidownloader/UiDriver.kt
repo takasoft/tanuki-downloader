@@ -208,7 +208,7 @@ class UiDriver(private val instrumentation: Instrumentation) {
         out.append("  ".repeat(depth)).append(node.className?.toString()?.substringAfterLast('.'))
         node.text?.let { out.append(" text=\"").append(it).append('"') }
         node.contentDescription?.let { out.append(" desc=\"").append(it).append('"') }
-        node.stateDescription?.let { out.append(" state=\"").append(it).append('"') }
+        if (Build.VERSION.SDK_INT >= 30) node.stateDescription?.let { out.append(" state=\"").append(it).append('"') }
         if (node.isClickable) out.append(" clickable")
         if (!node.isEnabled) out.append(" disabled")
         out.append(' ').append(bounds.toShortString()).append('\n')

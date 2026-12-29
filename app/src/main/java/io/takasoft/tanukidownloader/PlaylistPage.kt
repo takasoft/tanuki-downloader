@@ -99,6 +99,7 @@ internal fun PlaylistPage(
     onQuality: (VideoQuality) -> Unit,
     onClose: () -> Unit,
     onDownload: () -> Unit,
+    onAddToQueue: () -> Unit,
 ) {
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +147,7 @@ internal fun PlaylistPage(
         }
         if (tall || !typing) {
             BottomBar(kind, quality, selected.size, hidden = selected.size - shown.count { it in selected },
-                onKind, onQuality, onDownload)
+                onKind, onQuality, onDownload, onAddToQueue)
         }
     }
 
@@ -307,7 +308,7 @@ private fun PlaylistRow(
     }
 }
 
-/** The format, how many songs are checked, and Download. [hidden] of the checked ones don't match the search. */
+/** The format, how many songs are checked, Add to queue, and Download. [hidden] of the checked ones don't match the search. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BottomBar(
@@ -318,12 +319,16 @@ private fun BottomBar(
     onKind: (MediaKind) -> Unit,
     onQuality: (VideoQuality) -> Unit,
     onDownload: () -> Unit,
+    onAddToQueue: () -> Unit,
 ) {
     val count = if (hidden > 0) stringResource(R.string.playlist_selected_hidden, selected, hidden)
         else stringResource(R.string.playlist_selected, selected)
-    // A row, so another action can join Download here.
     val actions: @Composable (Modifier) -> Unit = { modifier ->
-        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = onAddToQueue, enabled = selected > 0, modifier = Modifier.testTag("playlistAddToQueue")) {
+                Text(stringResource(R.string.add_to_queue))
+            }
             Button(onClick = onDownload, enabled = selected > 0, modifier = Modifier.testTag("playlistDownload")) {
                 Text(if (selected > 0) stringResource(R.string.playlist_download_count, selected)
                     else stringResource(R.string.playlist_download))

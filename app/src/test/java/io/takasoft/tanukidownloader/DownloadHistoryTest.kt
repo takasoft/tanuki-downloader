@@ -62,10 +62,26 @@ class DownloadHistoryTest {
         assertTrue(item.finished && item.canRetry && item.canRemove && !item.canCancel)
     }
 
+    @Test fun waitingItemsAndDownloadsThatWifiStartedKeepWaiting() {
+        val waiting = done.copy(id = "waiting", phase = Phase.Waiting, status = "Waiting", heldOn = "4:100", finishedAt = null,
+            savedCount = 1, doneSources = setOf(1))
+        val running = waiting.copy(id = "running", phase = Phase.Downloading, onWifi = true, heldOn = null, failedCount = 1)
+        val cancelling = running.copy(id = "cancelling", phase = Phase.Cancelling)
+        val unusable = waiting.copy(id = "unusable", request = null)
+        val store = DownloadHistoryStore(File(tmp.root, DownloadHistory.FILE_NAME))
+        store.write(listOf(waiting, running, cancelling, unusable))
+        val restored = store.read().associateBy { it.id }
+        assertEquals(waiting, restored.getValue("waiting"))
+        // It may start again on any Wi-Fi, and skips the song that it had saved.
+        assertEquals(waiting.copy(id = "running", heldOn = null), restored.getValue("running"))
+        assertEquals(Phase.Cancelled, restored.getValue("cancelling").phase)
+        assertEquals(Phase.Interrupted, restored.getValue("unusable").phase)
+    }
+
     @Test fun clearFinishedKeepsOnlyWorkInProgress() {
         val items = Phase.entries.map { DownloadItem(it.name, "u", MediaKind.AUDIO, 1, phase = it) }
         val kept = DownloadHistory.clearFinished(items).map { it.phase }
-        assertEquals(listOf(Phase.Queued, Phase.Preparing, Phase.Downloading, Phase.Processing, Phase.Saving,
+        assertEquals(listOf(Phase.Waiting, Phase.Queued, Phase.Preparing, Phase.Downloading, Phase.Processing, Phase.Saving,
             Phase.Cancelling), kept)
     }
 

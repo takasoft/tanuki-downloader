@@ -72,6 +72,8 @@ internal fun DownloadEntry(
     onPlay: (MediaStoreSaver.Saved) -> Unit,
     onShare: (MediaStoreSaver.Saved) -> Unit,
     errorReport: ErrorReporter,
+    startOnWifi: Boolean = true,
+    onStart: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -102,7 +104,7 @@ internal fun DownloadEntry(
                     }
                 }
             }
-            if (!item.finished && item.phase != Phase.Queued) {
+            if (!item.finished && item.phase != Phase.Queued && item.phase != Phase.Waiting) {
                 if (item.progress >= 0f) {
                     LinearProgressIndicator(progress = { item.progress / 100f }, modifier = Modifier.fillMaxWidth())
                 } else {
@@ -111,7 +113,9 @@ internal fun DownloadEntry(
             }
             // "Saved to <folder>" is in the details. Every other status matters right away.
             val saved = item.saved
-            if (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO)) {
+            if (item.phase == Phase.Waiting) {
+                Text(waitingStatus(item, startOnWifi), style = MaterialTheme.typography.bodyMedium)
+            } else if (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO)) {
                 Text(item.status, style = MaterialTheme.typography.bodyMedium)
             }
             item.error?.let { error ->
@@ -138,7 +142,8 @@ internal fun DownloadEntry(
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     // Buttons grow with the font size, and would touch each other without this.
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (item.phase == Phase.Queued) {
+                    if (item.phase == Phase.Waiting) Button(onClick = onStart) { Text(stringResource(R.string.start)) }
+                    if (item.phase == Phase.Queued || item.phase == Phase.Waiting) {
                         OutlinedButton(onClick = onRemove) { Text("Remove") }
                     } else if (item.canCancel) {
                         OutlinedButton(onClick = onCancel) { Text("Cancel") }
@@ -164,6 +169,19 @@ internal fun DownloadEntry(
             }
         }
     }
+}
+
+/** What a waiting item waits for, and how much of a playlist is already done. */
+@Composable
+private fun waitingStatus(item: DownloadItem, startOnWifi: Boolean): String {
+    val reason = stringResource(when {
+        !startOnWifi -> R.string.waiting_for_start
+        // Added on Wi-Fi, so that connection doesn't start it.
+        item.heldOn != null -> R.string.waiting_for_next_wifi
+        else -> R.string.waiting_for_wifi
+    })
+    val done = item.savedCount + item.skippedCount
+    return if (done == 0) reason else reason + " " + stringResource(R.string.waiting_done, done, item.itemCount)
 }
 
 @Composable

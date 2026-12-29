@@ -21,6 +21,7 @@ These were made from generated test media, not real songs or videos.
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
 <img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
+<img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
 <img src="docs/screenshots/link-previews.png" alt="The link preview settings" width="200">
 </p>
 
@@ -53,10 +54,14 @@ These were made from generated test media, not real songs or videos.
   ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
   length, file size, format, and where it came from: a shared or pasted link, search, or a video.
   Tap an entry for the file name, folder, and link.
+- **Add to queue.** Next to Download, on a link's preview, a playlist's page, and for several links at
+  once. It adds the download without starting it. Tap Start on one, or Start all. With **Start on
+  Wi-Fi** in the menu, which is on by default, waiting downloads also start when your phone connects to
+  Wi-Fi, even while the app is closed (see [Waiting for Wi-Fi](#waiting-for-wi-fi)).
 - **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
   in another app. With several players installed, Android asks which one to use and can remember
-  your choice. Downloads that
-  stopped when the app closed show as Interrupted and can be retried.
+  your choice. Downloads that you started and that stopped because Android closed the app show as
+  Interrupted and can be retried. Waiting ones keep waiting.
 - **Save folders.** Video goes to `Download/TanukiDownloader` and audio to
   `Music/TanukiDownloader` by default. You can change both.
 - **Clear errors.** Failures say what went wrong in plain words. Copy error details puts the
@@ -67,6 +72,34 @@ These were made from generated test media, not real songs or videos.
   in Android's backup. The downloaded files themselves are not part of the app backup.
 
 The app needs Android 10 or newer on a 64-bit ARM or x86 device.
+
+## Waiting for Wi-Fi
+
+Downloads added with **Add to queue** start when your phone connects to Wi-Fi. They survive closing the
+app, app updates, and restarts of the phone. Download itself still starts right away, on any network.
+
+- **A new connection counts.** If your phone is already on Wi-Fi when you add a download, that connection
+  doesn't start it. Coming back to the same Wi-Fi later does, and so does Wi-Fi after a restart of the phone.
+- **Unmetered Wi-Fi only.** Wi-Fi that Android treats as metered, such as another phone's hotspot, doesn't
+  count, because it uses up mobile data. You can change this for each network in Android's Wi-Fi settings.
+  A VPN makes no difference: the Wi-Fi below it counts. Mobile data and cables never start a download.
+- **When Wi-Fi is lost,** downloads that Wi-Fi started stop, wait again, and later go on with the part
+  they already have. Downloads that you started yourself keep going on any network.
+- **A notification** shows the progress and has a Cancel button. A tap opens the queue. The app asks for
+  the notification permission when the first download waits for Wi-Fi, and works the same without it.
+
+How long Android lets the app download while it is closed depends on the version:
+
+| Android | While the app is closed |
+| --- | --- |
+| 14 and newer | Hours at a time. About 10 minutes at a time after a restart of the phone, or if you added the download on Wi-Fi and come back to Wi-Fi soon after leaving it |
+| 12 and 13 | No limit. If the phone's version of Android doesn't allow that, about 10 minutes at a time |
+| 10 and 11 | No limit |
+
+A download that is cut off by such a limit waits and goes on soon after, from where it stopped. Android decides when to
+start the app, so it can take a while in battery saver or if you rarely use the app. If a phone has no
+mobile data and you added a download on Wi-Fi, it can take up to about an hour until the app notices a
+new connection. After **Force stop** in Android's settings nothing starts until you open the app again.
 
 ## Permitted use
 
@@ -79,6 +112,20 @@ an error.
 
 Tanuki Downloader is not affiliated with, endorsed by, or sponsored by YouTube or Google.
 YouTube is a trademark of Google LLC.
+
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| Internet | Downloads, previews, and yt-dlp updates |
+| View network connections | To notice Wi-Fi |
+| Run at startup | Waiting downloads and the daily yt-dlp check go on after a restart |
+| Run user-initiated data transfer jobs | Long downloads on Wi-Fi while the app is closed, on Android 14 and newer |
+| Run foreground service | The same on Android 13 and older |
+| Prevent phone from sleeping | Used by Android's WorkManager library for the daily yt-dlp check |
+| Notifications | Progress of downloads that Wi-Fi started. Optional, on Android 13 and newer |
+
+The app needs no storage permission, because Android lets it save into the shared folders and open its own files.
 
 ## Privacy
 

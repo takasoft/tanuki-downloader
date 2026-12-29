@@ -42,6 +42,7 @@ class LinkPreviewDeviceTest {
     private var originalSettings: Map<String, *> = emptyMap<String, Any>()
 
     @Before fun setUp() {
+        runBlocking { Downloads.forget() }
         originalHistory = historyFile.takeIf { it.isFile }?.readBytes()
         originalSettings = settings.all.toMap()
         server = FixtureServer()
@@ -55,7 +56,7 @@ class LinkPreviewDeviceTest {
         TestHooks.videoSource = null
         TestHooks.playlistJson = null
         server.close()
-        Thread.sleep(500)
+        runBlocking { Downloads.forget() }
         originalHistory?.let { historyFile.writeBytes(it) } ?: historyFile.delete()
         settings.edit().clear().apply {
             for ((key, value) in originalSettings) when (value) {

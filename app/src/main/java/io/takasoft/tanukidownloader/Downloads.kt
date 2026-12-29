@@ -1,0 +1,805 @@
+package io.takasoft.tanukidownloader
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.text.format.Formatter
+import android.util.Log
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicBoolean
+
+private sealed interface ItemResult {
+    data class Saved(val file: MediaStoreSaver.Saved) : ItemResult
+    data class Existing(val file: MediaStoreSaver.Saved) : ItemResult
+    data object InProgress : ItemResult
+}
+
+/**
+ * The download queue, from adding an item to saving its file. There is one for the whole app, so the screen and
+ * the downloads that Wi-Fi starts in the background share it. That way an item never runs twice, and only one
+ * writer saves the queue. It keeps running while the screen is closed, until Android stops the app.
+ *
+ * The queue and its history are saved in [DownloadHistory.FILE_NAME], so finished and waiting items stay
+ * listed after restarts, updates, and restores, and work that was cut off comes back as interrupted.
+ *
+ * Call it from the main thread. Progress comes from other threads, which only change [items].
+ */
+internal class Downloads private constructor(private val app: Application) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val preferences = app.getSharedPreferences(DownloadViewModel.PREFS, Context.MODE_PRIVATE)
+    private val _items = MutableStateFlow(emptyList<DownloadItem>())
+    /** In the order they were added, which is also the order they start. */
+    val items = _items.asStateFlow()
+    /** Called right after each change of [items], on the thread that made it. */
+    val watchers = CopyOnWriteArraySet<() -> Unit>()
+    private val queue = DownloadQueue(scope, DownloadViewModel.parallelDownloads(preferences))
+    /** Conversions need no network, so they never wait for a download or take its slot. One at a time keeps the phone cool. */
+    private val conversions = DownloadQueue(scope, 1)
+    /** One lock per saved video, so a playlist tag is never written into a video while it is being converted. */
+    private val videoLocks = mutableMapOf<Uri, Mutex>()
+    private val store = MediaStoreSaver(app)
+    private val inFlight = mutableSetOf<Pair<String, MediaKind>>()
+    /** Items that are being stopped to wait for Wi-Fi again, unlike cancelled ones. */
+    private val pausing = mutableSetOf<String>()
+    private val history = DownloadHistoryStore(File(app.filesDir, DownloadHistory.FILE_NAME))
+    /** The items as last written to [history]. */
+    private val written = MutableStateFlow(emptyList<DownloadItem>())
+
+    /** Completes once the saved history is in [items]. */
+    val historyLoaded = CompletableDeferred<Unit>()
+    /** Completes once restored items' files have been looked up and marked when missing. */
+    val savedFilesChecked = CompletableDeferred<Unit>()
+
+    init {
+        // The app may have been stopped while it was writing a playlist tag into a saved file.
+        scope.launch(Dispatchers.IO) { SavedFileRewriter(app).recover() }
+        // A download that was running when the app was killed left its working folder behind. At the
+        // first start in a process no download can be using one yet.
+        val first = leftoversChecked.compareAndSet(false, true)
+        val leftovers = if (first) listOf("downloads", "tags").flatMap { File(app.cacheDir, it).listFiles().orEmpty().toList() } else emptyList()
+        val started = System.currentTimeMillis() / 1000
+        scope.launch {
+            val restored = withContext(Dispatchers.IO) { history.read() }.map { it.toItem() }
+            // A link shared at launch may already be queued. History is older, so it goes first.
+            change { restored + it }
+            written.value = restored
+            if (first) launch(Dispatchers.IO) {
+                // A waiting item continues with what it had already downloaded.
+                val waiting = restored.filter { it.phase == Phase.Waiting }.map { it.id }
+                leftovers.filterNot { folder -> waiting.any(folder.name::startsWith) }.forEach { it.deleteRecursively() }
+                try {
+                    store.removeUnfinished(before = started)
+                } catch (e: RuntimeException) {
+                    // For example while shared storage isn't mounted. The next start tries again.
+                    Log.w(TAG, "could not remove unfinished files", e)
+                }
+            }
+            // One writer saves every change in order. Parallel downloads only change the state, and
+            // conflation skips states that were replaced before they could be written.
+            launch(Dispatchers.IO) {
+                items.distinctUntilChanged(DownloadHistory::samePersisted).conflate()
+                    .collect { items ->
+                        try {
+                            history.write(items.map { it.toRecord() })
+                        } catch (e: IOException) {
+                            Log.w(TAG, "could not save the download history", e)
+                        }
+                        written.value = items
+                    }
+            }
+            historyLoaded.complete(Unit)
+            checkSavedFiles(restored)
+            savedFilesChecked.complete(Unit)
+        }
+    }
+
+    /** Starts waiting items when the phone connects to Wi-Fi. */
+    val wifi = WifiStart(app, this, scope)
+
+    /** Returns once the queue as it is now is on disk. Android can stop the app right after background work ends. */
+    suspend fun awaitWritten() {
+        written.first { DownloadHistory.samePersisted(it, items.value) }
+    }
+
+    fun launch(block: suspend () -> Unit) = scope.launch { block() }
+
+    private fun change(change: (List<DownloadItem>) -> List<DownloadItem>) {
+        _items.update(change)
+        watchers.forEach { it() }
+    }
+
+    private fun item(id: String) = items.value.firstOrNull { it.id == id }
+
+    fun setParallelDownloads(count: Int) {
+        queue.slots = count
+    }
+
+    /**
+     * Finds restored items' files again. After a restore on another phone or a reinstall, a file can
+     * have a new MediaStore URI, or be gone. Items keep their place either way, marked when missing.
+     *
+     * This also fills in the length and size of items saved by the first release, which didn't keep
+     * them. MediaStore knows both, so no file is opened.
+     */
+    private suspend fun checkSavedFiles(restored: List<DownloadItem>) {
+        val files = restored.mapNotNull { it.saved }
+        val playlists = restored.filter { it.itemCount > 1 && it.savedCount + it.skippedCount > 0 }.associateBy { it.id }
+        val playlistKinds = playlists.values.map { it.kind }.distinct()
+        if (files.isEmpty() && playlistKinds.isEmpty()) return
+        val (found, byVideo) = try {
+            withContext(Dispatchers.IO) { store.locate(files) to playlistKinds.associateWith(store::byVideoId) }
+        } catch (e: IOException) {
+            Log.w(TAG, "could not check saved downloads", e)
+            return
+        } catch (e: SecurityException) {
+            Log.w(TAG, "could not check saved downloads", e)
+            return
+        }
+        change { items ->
+            items.map { item ->
+                if (item.id in playlists) return@map withPlaylistFiles(item, byVideo[item.kind].orEmpty())
+                val saved = item.saved ?: return@map item
+                if (saved !in found) return@map item
+                val current = found[saved]
+                if (current == null) item.copy(fileMissing = true) else item.copy(saved = current, fileMissing = false)
+            }
+        }
+    }
+
+    /** A restored playlist with its first video's file, and with its totals when the history has none. */
+    private fun withPlaylistFiles(item: DownloadItem, files: Map<String, MediaStoreSaver.Saved>): DownloadItem {
+        val saved = item.request?.sources.orEmpty().map { source -> LinkParser.videoId(source.url)?.let(files::get) }
+        val cover = item.copy(coverFile = item.coverFile ?: saved.firstOrNull()?.uri)
+        if (item.durationMs != null || item.sizeBytes != null) return cover
+        return saved.filterNotNull().fold(cover, ::withFile)
+    }
+
+    /** Adds one saved file to a playlist's total length and size. */
+    private fun withFile(item: DownloadItem, file: MediaStoreSaver.Saved) = item.copy(
+        durationMs = listOfNotNull(item.durationMs, file.durationMs).takeIf { it.isNotEmpty() }?.sum(),
+        sizeBytes = listOfNotNull(item.sizeBytes, file.sizeBytes).takeIf { it.isNotEmpty() }?.sum())
+
+    fun cancel(id: String) {
+        val item = item(id) ?: return
+        if (!item.canCancel) return
+        pausing.remove(id)
+        updateDownload(id) { it.copy(phase = Phase.Cancelling, progress = -1f, status = "Cancelling…") }
+        queueOf(item).cancel(id)
+    }
+
+    private fun queueOf(item: DownloadItem) = if (item.source == LinkSource.CONVERTED) conversions else queue
+
+    /** Removes a waiting or finished item. Running items must be cancelled first. */
+    fun remove(id: String) {
+        val item = item(id) ?: return
+        if (!item.canRemove) return
+        if (item.phase == Phase.Queued) queueOf(item).cancel(id)
+        change { items -> items.filterNot { it.id == id } }
+        if (item.phase == Phase.Waiting) scope.launch(Dispatchers.IO) {
+            File(app.cacheDir, "downloads").listFiles().orEmpty().filter { it.name.startsWith(id) }.forEach { it.deleteRecursively() }
+        }
+    }
+
+    fun clearFinished() = change(DownloadHistory::clearFinished)
+
+    // ---- waiting items
+
+    /** Starts a waiting item now, on any network. */
+    fun start(id: String) = begin(onWifi = false) { it.id == id }
+
+    /** Starts every waiting item now, on any network, in the order they were added. */
+    fun startAll() = begin(onWifi = false) { true }
+
+    /** Starts the waiting items that [connection] lets start. They stop again when Wi-Fi is lost. */
+    fun startOnWifi(connection: Connection) = begin(onWifi = true, connection::starts)
+
+    private fun begin(onWifi: Boolean, which: (DownloadItem) -> Boolean) {
+        val ids = items.value.filter { it.phase == Phase.Waiting && which(it) }.map { it.id }.toSet()
+        change { items ->
+            items.map {
+                if (it.id in ids) it.copy(phase = Phase.Queued, status = "Queued", onWifi = onWifi, heldOn = null) else it
+            }
+        }
+        items.value.filter { it.id in ids }.forEach(::run)
+    }
+
+    /** Keeps every waiting item from starting on the Wi-Fi connection [wifi], which the phone already has. */
+    fun holdWaiting(wifi: String?) = change { items ->
+        items.map { if (it.phase == Phase.Waiting) it.copy(heldOn = wifi) else it }
+    }
+
+    /** Stops what Wi-Fi started and puts it back to waiting. A file that is being saved needs no network and is finished. */
+    fun pauseWifiRun() {
+        for (item in items.value) {
+            if (item.runsOnWifi && item.canCancel) {
+                pausing += item.id
+                queue.cancel(item.id)
+            }
+        }
+    }
+
+    /** The notification's Cancel button. */
+    fun cancelWifiRun() = items.value.filter { it.runsOnWifi }.forEach { cancel(it.id) }
+
+    private fun backToWaiting(id: String) = updateDownload(id) {
+        // Failed playlist items are tried again too, so their count starts over.
+        it.copy(phase = Phase.Waiting, progress = -1f, status = "Waiting", onWifi = false, heldOn = null, failedCount = 0)
+    }
+
+    /** Whether [id] can't go on because Wi-Fi started it and is gone. Its error is then only a consequence. */
+    private fun lostWifi(id: String) = item(id)?.let { it.runsOnWifi && it.phase != Phase.Cancelling } == true && wifi.refresh().lost
+
+    // ---- running items
+
+    /** Queues a failed, cancelled, or interrupted item again as a new item, with the same videos and settings. A conversion converts again. */
+    fun retry(id: String) {
+        val item = item(id) ?: return
+        val request = item.request?.takeIf { item.canRetry } ?: return
+        change { items -> items.filterNot { it.id == id } }
+        add(item.url, request.sources, request.options, item.source, if (item.itemCount > 1) PreviewDetails()
+            else PreviewDetails(item.pageTitle, item.channel, durationSeconds = item.durationMs?.div(1000)))
+    }
+
+    /**
+     * Adds an item and starts it, or with [wait] leaves it waiting. [details] is what is already known about a
+     * single video, so its entry has a name while it waits, and [picture] is a saved file to show for it until then.
+     */
+    fun add(url: String, sources: List<DownloadSource>, options: DownloadOptions, source: LinkSource?,
+            details: PreviewDetails = PreviewDetails(), picture: Uri? = null, wait: Boolean = false): String {
+        val item = DownloadItem(UUID.randomUUID().toString(), url, options.kind, sources.size, options.quality,
+            title = if (sources.size == 1) sources.single().title else options.playlistTitle,
+            request = DownloadRequest(sources, options), createdAt = System.currentTimeMillis(), source = source,
+            pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000),
+            coverFile = picture)
+            .let { if (wait) it.copy(phase = Phase.Waiting, status = "Waiting", heldOn = wifi.refresh().wifi) else it }
+        change { it + item }
+        if (!wait) run(item)
+        return item.id
+    }
+
+    private fun run(item: DownloadItem) {
+        val (sources, options) = checkNotNull(item.request)
+        val converting = item.source == LinkSource.CONVERTED
+        pausing.remove(item.id)
+        queueOf(item).enqueue(item.id, onCancelled = {
+            if (pausing.remove(item.id)) backToWaiting(item.id)
+            else updateDownload(item.id) {
+                it.copy(phase = Phase.Cancelled, progress = -1f,
+                    status = if (it.savedCount == 0) "Cancelled" else "Cancelled. Saved ${it.savedCount} of ${sources.size}.")
+            }
+        }) {
+            try {
+                when {
+                    sources.size > 1 -> savePlaylist(item.id, sources, options, converting)
+                    converting -> convertSingle(item.id, sources.single(), options)
+                    else -> downloadSingle(item.id, sources.single(), options)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: MediaStoreSaver.ReplacementCleanupException) {
+                Log.w(TAG, "could not remove previous download", e)
+                updateDownload(item.id) {
+                    it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, status = "Saved the new copy.",
+                        error = "An old copy could not be removed.")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "download failed", e)
+                if (pausing.remove(item.id) || lostWifi(item.id)) {
+                    backToWaiting(item.id)
+                    return@enqueue
+                }
+                val failure = describeFailure(e)
+                updateDownload(item.id) {
+                    it.copy(phase = Phase.Failed, progress = -1f, error = failure.message,
+                        errorDetail = failure.detail, errorStep = failure.step,
+                        status = if (it.savedCount == 0) "Failed" else "Saved ${it.savedCount} of ${sources.size}.")
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadSingle(id: String, source: DownloadSource, options: DownloadOptions) {
+        val result = queue.withSlot {
+            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
+            downloadOnce(id, source, options, onProgress = { progress, eta, line -> onProgress(id, progress, eta, line) },
+                onDetails = { details ->
+                    updateDownload(id) {
+                        it.copy(pageTitle = details.title ?: it.pageTitle, channel = details.channel ?: it.channel,
+                            durationMs = details.durationSeconds?.times(1000) ?: it.durationMs)
+                    }
+                },
+                onSaving = { onSaving(id) })
+        }
+        singleDone(id, result, "Already downloaded")
+    }
+
+    private suspend fun convertSingle(id: String, source: DownloadSource, options: DownloadOptions) {
+        val result = conversions.withSlot {
+            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
+            convertOnce(source, options, onProgress = { progress ->
+                updateDownload(id) {
+                    if (it.phase == Phase.Cancelling || it.finished) it
+                    else it.copy(phase = Phase.Processing, progress = progress, status = "Converting… ${progress.toInt()}%")
+                }
+            }, onSaving = { onSaving(id) })
+        }
+        singleDone(id, result, "Already saved as audio")
+    }
+
+    private fun onSaving(id: String) =
+        updateDownload(id) { it.copy(phase = Phase.Saving, progress = -1f, status = "Saving to your phone…") }
+
+    private fun singleDone(id: String, result: ItemResult, existing: String) {
+        updateDownload(id) {
+            it.copy(phase = Phase.Done, progress = 100f, status = when (result) {
+                is ItemResult.Saved -> DownloadViewModel.SAVED_TO + result.file.location
+                is ItemResult.Existing -> existing
+                ItemResult.InProgress -> "Already downloading"
+            }, saved = when (result) {
+                is ItemResult.Saved -> result.file
+                is ItemResult.Existing -> result.file
+                ItemResult.InProgress -> null
+            })
+        }
+    }
+
+    /**
+     * Downloads a playlist's videos side by side. Each video takes its own queue slot, in playlist
+     * order, so the parallel limit covers playlists and single videos together. A video that fails
+     * is counted and the rest continue. A sign-in check stops videos that have not started yet,
+     * because it applies to the whole connection.
+     *
+     * With [converting], it makes songs from the saved videos instead, one after the other.
+     */
+    private suspend fun savePlaylist(id: String, sources: List<DownloadSource>, options: DownloadOptions, converting: Boolean) {
+        val total = sources.size
+        val lane = if (converting) conversions else queue
+        val action = if (converting) "Converting" else "Downloading"
+        // Percent done for each running video, keyed by playlist position. Progress arrives on yt-dlp's thread.
+        val running = ConcurrentHashMap<Int, Float>()
+        var firstFailure: Exception? = null
+        var blocked = false
+        // An item that went back to waiting goes on with the videos that are left.
+        val finished = item(id)?.doneSources.orEmpty()
+        fun refresh() = updateDownload(id) { item ->
+            if (item.phase == Phase.Cancelling || item.phase == Phase.Waiting || item.finished) return@updateDownload item
+            val done = item.savedCount + item.skippedCount + item.failedCount
+            if (running.isEmpty() && done == 0) return@updateDownload item
+            val fraction = (done + running.values.sumOf { it.coerceIn(0f, 100f).toDouble() } / 100) / total
+            val active = if (running.size > 1) " ${running.size} at once" else ""
+            item.copy(phase = Phase.Downloading, progress = (fraction * 100).toFloat(),
+                status = "$action$active · $done of $total done")
+        }
+        coroutineScope {
+                sources.forEachIndexed { index, source ->
+                    if (index in finished) return@forEachIndexed
+                    // Undispatched, so each video asks for its slot now, in playlist order.
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        lane.withSlot {
+                            if (blocked) return@withSlot
+                            running[index] = 0f
+                            refresh()
+                            try {
+                                val onProgress = { progress: Float ->
+                                    if (progress >= 0f) {
+                                        running[index] = progress
+                                        refresh()
+                                    }
+                                }
+                                val result = if (converting) convertOnce(source, options, onProgress)
+                                    else downloadOnce(id, source, options, onProgress = { progress, _, _ -> onProgress(progress) })
+                                val file = when (result) {
+                                    is ItemResult.Saved -> result.file
+                                    is ItemResult.Existing -> result.file
+                                    ItemResult.InProgress -> null
+                                }
+                                updateDownload(id) {
+                                    val counted = if (result is ItemResult.Saved) it.copy(savedCount = it.savedCount + 1, doneSources = it.doneSources + index)
+                                        else it.copy(skippedCount = it.skippedCount + 1, doneSources = it.doneSources + index)
+                                    if (file == null) return@updateDownload counted
+                                    withFile(counted, file).copy(coverFile = if (index == 0) file.uri else it.coverFile)
+                                }
+                                Log.i(TAG, "playlist item ${index + 1} of $total counted")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // Only failures of one video skip to the next item. Saving and cancel errors stop the playlist.
+                                val onlyThisOne = e is DownloadStepFailure && e.cause is YoutubeDLException ||
+                                    e is ConversionFailure && !e.outOfSpace
+                                if (!onlyThisOne || lostWifi(id)) throw e
+                                Log.w(TAG, "playlist item ${index + 1} failed", e)
+                                if (firstFailure == null) firstFailure = e
+                                updateDownload(id) { it.copy(failedCount = it.failedCount + 1) }
+                                // A network-wide sign-in challenge won't be fixed by trying the next item.
+                                if (e.message.orEmpty().contains("not a bot", ignoreCase = true)) blocked = true
+                            } finally {
+                                running.remove(index)
+                                refresh()
+                            }
+                        }
+                    }
+                }
+        }
+        Log.i(TAG, "playlist of $total finished")
+        updateDownload(id) {
+            val skipped = if (it.skippedCount > 0) " Skipped ${it.skippedCount} already saved or downloading." else ""
+            val failed = if (it.failedCount > 0) " ${it.failedCount} failed." else ""
+            val failure = firstFailure?.let(::describeFailure)
+            it.copy(phase = if (it.savedCount + it.skippedCount == 0) Phase.Failed else Phase.Done,
+                progress = 100f, status = "Saved ${it.savedCount} of $total.$skipped$failed",
+                error = failure?.message, errorDetail = failure?.detail, errorStep = failure?.step)
+        }
+    }
+
+    /** The message, details, and step for a failed download. */
+    private fun describeFailure(e: Exception): ErrorMessages.Failure {
+        if (e is DownloadStepFailure) {
+            val cause = e.cause
+            return ErrorMessages.describe(cause?.message, e.step, output = e.output,
+                errorType = cause?.javaClass?.simpleName)
+        }
+        if (e is ConversionFailure) return ErrorMessages.Failure(e.message, e.detail ?: e.message, e.step)
+        return ErrorMessages.describe(e.message, null, errorType = e.javaClass.simpleName)
+    }
+
+    private suspend fun downloadOnce(
+        id: String,
+        source: DownloadSource,
+        options: DownloadOptions,
+        onProgress: (Float, Long, String) -> Unit,
+        onDetails: (PreviewDetails) -> Unit = {},
+        onSaving: () -> Unit = {},
+    ): ItemResult {
+        val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
+        val key = videoId to options.kind
+        // Main-thread only. Parallel jobs never download or replace the same video and format at once.
+        if (!inFlight.add(key)) return ItemResult.InProgress
+        try {
+            val existing = withContext(Dispatchers.IO) { store.findSaved(options.kind, videoId) }
+            if (!options.overwrite && existing.isNotEmpty()) {
+                val file = existing.first()
+                membership(source, options)?.let { playlist ->
+                    videoLocks.getOrPut(file.uri) { Mutex() }.withLock { addPlaylistTo(file, playlist) }
+                }
+                return ItemResult.Existing(file)
+            }
+            return ItemResult.Saved(downloadItem(id, source, existing, options, onProgress, onDetails, onSaving))
+        } finally {
+            inFlight.remove(key)
+        }
+    }
+
+    /**
+     * Makes a song from [source]'s saved video. Files on the phone are all it needs, so it doesn't use
+     * yt-dlp and works offline. It counts as downloading the video's audio, so both never run at once.
+     */
+    private suspend fun convertOnce(source: DownloadSource, options: DownloadOptions, onProgress: (Float) -> Unit,
+                                    onSaving: () -> Unit = {}): ItemResult {
+        val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
+        val key = videoId to MediaKind.AUDIO
+        if (!inFlight.add(key)) return ItemResult.InProgress
+        try {
+            return convertVideo(videoId, source, options, onProgress, onSaving)
+        } finally {
+            inFlight.remove(key)
+        }
+    }
+
+    private suspend fun convertVideo(videoId: String, source: DownloadSource, options: DownloadOptions,
+                                     onProgress: (Float) -> Unit, onSaving: () -> Unit): ItemResult {
+        val workDir = File(app.cacheDir, "downloads/${UUID.randomUUID()}")
+        try {
+            val (existing, video) = withContext(Dispatchers.IO) {
+                store.findSaved(MediaKind.AUDIO, videoId) to store.findSaved(MediaKind.VIDEO, videoId).firstOrNull()
+            }
+            val keep = existing.firstOrNull().takeUnless { options.overwrite }
+            if (video == null) return keep?.let(ItemResult::Existing) ?: throw missingVideo(videoId)
+            YtDlpRuntime.prepareFfmpeg(app)
+            val converter = AudioConverter(app)
+            val lock = videoLocks.getOrPut(video.uri) { Mutex() }
+            if (keep != null) {
+                // Like a download, a saved song joins the playlists that its video came from.
+                val facts = lock.withLock {
+                    runInterruptible(Dispatchers.IO) {
+                        workDir.mkdirs()
+                        try {
+                            converter.open(video, workDir) { converter.facts(it, workDir) }
+                        } catch (e: IOException) {
+                            Log.w(TAG, "could not read the video's playlists", e)
+                            null
+                        } catch (e: ConversionFailure) {
+                            Log.w(TAG, "could not read the video's playlists", e)
+                            null
+                        }
+                    }
+                }
+                val playlists = PlaylistGrouping.memberships(facts?.tags?.get("grouping")) + listOfNotNull(membership(source, options))
+                playlists.distinctBy { PlaylistGrouping.cleanName(it.name) }.forEach { addPlaylistTo(keep, it) }
+                return ItemResult.Existing(keep)
+            }
+            val song = lock.withLock {
+                runInterruptible(Dispatchers.IO) {
+                    workDir.mkdirs()
+                    onProgress(0f)
+                    val song = File(workDir, ConvertCommands.songName(video.displayName))
+                    val facts = converter.open(video, workDir) { file ->
+                        converter.facts(file, workDir).also { converter.extract(file, it, song, workDir, onProgress) }
+                    }
+                    tagSong(song, video, facts, source, existing, options, workDir)
+                    song
+                }
+            }
+            onSaving()
+            try {
+                return ItemResult.Saved(withContext(Dispatchers.IO) {
+                    store.save(song, MediaKind.AUDIO, existing, options.relativePath, source.title)
+                })
+            } catch (e: MediaStoreSaver.ReplacementCleanupException) {
+                throw e
+            } catch (e: IOException) {
+                throw ConversionFailure.of(e.message, FailedStep.SAVE, app.cacheDir.usableSpace)
+            }
+        } catch (e: MediaStoreSaver.ReplacementCleanupException) {
+            throw e
+        } catch (e: IOException) {
+            throw ConversionFailure.of(e.message, FailedStep.CONVERT, app.cacheDir.usableSpace)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { workDir.deleteRecursively() }
+        }
+    }
+
+    /** Why the app can't find the saved video of [videoId]. An entry in the queue may still know where it was. */
+    private suspend fun missingVideo(videoId: String): ConversionFailure {
+        val file = items.value.lastOrNull {
+            it.kind == MediaKind.VIDEO && it.itemCount == 1 && it.saved != null && LinkParser.videoId(it.url) == videoId
+        }?.saved ?: return ConversionFailure(ConversionFailure.GONE)
+        val notAllowed = withContext(Dispatchers.IO) {
+            try {
+                app.contentResolver.openFileDescriptor(file.uri, "r")?.close()
+                false
+            } catch (e: SecurityException) {
+                true
+            } catch (e: IOException) {
+                false
+            }
+        }
+        return ConversionFailure(if (notAllowed) ConversionFailure.NOT_ALLOWED else ConversionFailure.GONE)
+    }
+
+    /**
+     * Gives a converted [song] the tags and cover art that an audio download would have. Without a
+     * connection, a picture from the video is the cover.
+     */
+    private fun tagSong(song: File, video: MediaStoreSaver.Saved, facts: AudioConverter.Facts, source: DownloadSource,
+                        replace: List<MediaStoreSaver.Saved>, options: DownloadOptions, work: File) {
+        val tagger = TagWriter(app)
+        val previous = replace.map { tagger.savedGrouping(it.uri, "m4a", work) }
+        val grouping = PlaylistGrouping.combined(
+            previous + facts.tags["grouping"] + PlaylistGrouping.tagFor(membership(source, options)))
+        // A short limit, because the picture isn't worth a long wait here when the video has one too.
+        val cover = fetchCover(source.url, work, connectMs = 3_000, readMs = 5_000) ?: AudioConverter(app).frame(video, work)
+        tagger.tagDownload(song, SongNames.edits(facts.tags, video.displayName, source, grouping), cover, work)
+    }
+
+    private suspend fun downloadItem(
+        id: String,
+        source: DownloadSource,
+        replace: List<MediaStoreSaver.Saved>,
+        options: DownloadOptions,
+        onProgress: (Float, Long, String) -> Unit,
+        onDetails: (PreviewDetails) -> Unit,
+        onSaving: () -> Unit,
+    ): MediaStoreSaver.Saved {
+        // A private working folder per video keeps parallel downloads and their FFmpeg steps apart. Its name
+        // stays the same for an item that goes back to waiting, so yt-dlp continues the file it had begun.
+        val workDir = File(app.cacheDir, "downloads/$id-${LinkParser.videoId(source.url)}")
+        val log = OutputLog()
+        var saved = false
+        try {
+            val output = YtDlpRuntime.use(app, "download") { runtime ->
+                YtDlpRuntime.initFfmpeg(app)
+                workDir.mkdirs()
+                val target = TestHooks.videoSource?.invoke(source.url) ?: source.url
+                // The ending keeps it from being taken for the download itself.
+                val details = File(workDir, "details.tmp")
+                val request = YoutubeDLRequest(target).apply {
+                    YtDlpOptions.build(options.kind, workDir, options.quality).forEach { (name, value) ->
+                        if (value == null) addOption(name) else addOption(name, value)
+                    }
+                    addCommands(YtDlpOptions.detailsTo(details))
+                }
+                var detailsRead = false
+                try {
+                    runtime.execute(request, workDir.name) { progress, eta, line ->
+                        log.add(line)
+                        // yt-dlp writes the file whole before it starts to download.
+                        if (!detailsRead && progress >= 0f) {
+                            detailsRead = true
+                            readDetails(details)?.let(onDetails)
+                        }
+                        onProgress(progress, eta, line)
+                    }
+                } catch (e: YoutubeDLException) {
+                    throw DownloadStepFailure(log.step, log.lines(), e)
+                } catch (e: YoutubeDL.CanceledException) {
+                    throw DownloadStepFailure(log.step, log.lines(), e)
+                }
+                val picked = OutputFiles.pickResult(workDir) ?: throw DownloadStepFailure(log.step, log.lines(),
+                    YoutubeDLException("yt-dlp finished but produced no file"))
+                onProgress(-1f, 0, "[Metadata] Adding tags")
+                addTags(picked, source, replace, options, workDir)
+                picked
+            }
+            onSaving()
+            try {
+                // MediaStore adds a " (1)" style suffix if two saves pick the same name at once.
+                return withContext(Dispatchers.IO) {
+                    store.save(output, options.kind, replace, options.relativePath, source.title)
+                }.also { saved = true }
+            } catch (e: MediaStoreSaver.ReplacementCleanupException) {
+                throw e
+            } catch (e: IOException) {
+                throw DownloadStepFailure(FailedStep.SAVE, emptyList(), e)
+            }
+        } finally {
+            if (saved || id !in pausing && !lostWifi(id)) {
+                withContext(NonCancellable + Dispatchers.IO) { workDir.deleteRecursively() }
+                Log.i(TAG, "work folder removed: ${workDir.name}")
+            }
+        }
+    }
+
+    /** What yt-dlp wrote about the video, or null. It only fills in the queue entry, so nothing depends on it. */
+    private fun readDetails(file: File): PreviewDetails? = try {
+        file.takeIf { it.isFile }?.readText()?.lineSequence()?.firstOrNull()?.let(LinkPreviews::fromYtDlp)
+    } catch (e: IOException) {
+        Log.w(TAG, "could not read the video's details", e)
+        null
+    } catch (e: JSONException) {
+        Log.w(TAG, "could not read the video's details", e)
+        null
+    }
+
+    /**
+     * Writes the user's title, artist, and album, the playlist grouping tag, and, for audio, the
+     * thumbnail as cover art. A copy being replaced keeps its playlists. Each part is optional, so a
+     * missing thumbnail or a failed tag step still saves the download.
+     */
+    private fun addTags(file: File, source: DownloadSource, replace: List<MediaStoreSaver.Saved>,
+                        options: DownloadOptions, work: File) {
+        val tagger = TagWriter(app)
+        val previous = replace.map { tagger.savedGrouping(it.uri, file.extension, work) }
+        val grouping = PlaylistGrouping.combined(previous + PlaylistGrouping.tagFor(membership(source, options)))
+        val edits = TagEdits(source.title, source.artist, source.album, grouping)
+        val cover = if (options.kind == MediaKind.AUDIO) fetchCover(source.url, work) else null
+        tagger.tagDownload(file, edits, cover, work)
+    }
+
+    /** The video's thumbnail as a file for cover art, or null when it can't be loaded. */
+    private fun fetchCover(url: String, work: File, connectMs: Int = 10_000, readMs: Int = 15_000): File? {
+        val videoId = LinkParser.videoId(url) ?: return null
+        return try {
+            val bytes = RemoteThumbnails.fetch(LinkPreviews.thumbnailUrl(videoId, TestHooks.previewBase), connectMs, readMs)
+                ?: return null
+            File(work, "cover.jpg").apply { writeBytes(bytes) }
+        } catch (e: SocketTimeoutException) {
+            Log.w(TAG, "no cover art: ${e.message}")
+            null
+        } catch (e: InterruptedIOException) {
+            // Cancel arrived while the image was loading. It must stop the download, not just the cover.
+            throw InterruptedException(e.message)
+        } catch (e: IOException) {
+            Log.w(TAG, "no cover art: ${e.message}")
+            null
+        }
+    }
+
+    private fun membership(source: DownloadSource, options: DownloadOptions): PlaylistMembership? {
+        val name = options.playlistTitle ?: return null
+        val position = source.position ?: return null
+        return PlaylistMembership(name, position)
+    }
+
+    /** Adds a playlist to the grouping tag of a file that was already saved. Failures only log. */
+    private suspend fun addPlaylistTo(file: MediaStoreSaver.Saved, membership: PlaylistMembership) {
+        val work = File(app.cacheDir, "tags/${UUID.randomUUID()}")
+        try {
+            val result = YtDlpRuntime.use(app, "tags") {
+                YtDlpRuntime.initFfmpeg(app)
+                work.mkdirs()
+                TagWriter(app).addPlaylist(file, membership, work)
+            }
+            Log.i(TAG, "playlist tag for an existing file: $result")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "could not add the playlist to an existing file", e)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
+        }
+    }
+
+    private fun onProgress(id: String, progress: Float, etaSeconds: Long, line: String) {
+        val processing = line.startsWith("[Merger]") || line.startsWith("[ExtractAudio]") ||
+            line.startsWith("[Metadata]") || line.startsWith("[FixupM4a]")
+        updateDownload(id) {
+            when {
+                it.phase == Phase.Cancelling || it.phase == Phase.Waiting || it.finished -> it
+                processing -> it.copy(phase = Phase.Processing, progress = -1f, status = "Processing…")
+                progress >= 0f -> it.copy(
+                    phase = Phase.Downloading,
+                    progress = progress,
+                    status = "Downloading ${"%.1f".format(progress)}%" + totalSize(line) +
+                        if (etaSeconds > 0) " · ${DownloadViewModel.formatEta(etaSeconds)} left" else "",
+                )
+                else -> it
+            }
+        }
+    }
+
+    /** ` of 5.2 MB`, when yt-dlp reports how large the file is. */
+    private fun totalSize(line: String): String {
+        val (bytes, estimate) = EntryDetails.totalSize(line) ?: return ""
+        return " of ${if (estimate) "about " else ""}${Formatter.formatShortFileSize(app, bytes)}"
+    }
+
+    private fun updateDownload(id: String, change: (DownloadItem) -> DownloadItem) = change { items ->
+        items.map { item ->
+            if (item.id != id) return@map item
+            val next = change(item)
+            if (next.finished && !item.finished) next.copy(finishedAt = System.currentTimeMillis(), onWifi = false) else next
+        }
+    }
+
+    companion object {
+        private const val TAG = "TanukiDownloader"
+        private val leftoversChecked = AtomicBoolean()
+        private var instance: Downloads? = null
+
+        /** The app's only queue. Call from the main thread. */
+        fun get(context: Context): Downloads =
+            instance ?: Downloads(context.applicationContext as Application).also { instance = it }
+
+        /**
+         * For device tests, which run many cases in one process: ends the queue like a stop of the app would, so
+         * the next [get] reads the saved history again.
+         */
+        internal suspend fun forget() = withContext(Dispatchers.Main) {
+            val old = instance ?: return@withContext
+            instance = null
+            old.wifi.close()
+            old.scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+}

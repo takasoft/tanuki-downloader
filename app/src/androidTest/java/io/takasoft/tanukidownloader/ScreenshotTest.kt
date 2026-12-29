@@ -50,11 +50,13 @@ class ScreenshotTest {
         val searched = Fixtures.videoId()
         // Listed on the playlist page only: two songs that are already saved, a private video, and two more.
         val listed = List(5) { Fixtures.videoId() }
-        val created = (ids + shared + listed).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
+        val added = Fixtures.videoId()
+        val created = (ids + shared + listed + added).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
         try {
             work.mkdirs()
             out.mkdirs()
             remembered.clear()
+            grantNotifications()
             Fixtures.initFfmpeg(context)
             server.redirectVideos()
             TestHooks.previewBase = server.url("")
@@ -150,6 +152,27 @@ class ScreenshotTest {
             ui.click("Link previews")
             SystemClock.sleep(500)
             capture("7-link-previews")
+            ui.click("Done")
+            ui.waitUntilGone("Done")
+
+            // Added on the emulator's Wi-Fi, so they wait. Mobile data isn't needed for these.
+            ui.waitFor("the top of the list") {
+                val list = ui.nodes().firstOrNull { it.isScrollable }
+                Unit.takeIf { list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true }
+            }
+            ui.select("Audio (M4A)")
+            server.watchPage(added, "Sample Artist - Harbor Lights", Fixtures.song(context, work, "added", seconds = 3), duration = "PT3M15S")
+            server.previewPages(added, "Sample Artist - Harbor Lights", "Sample Channel", picture(0))
+            ui.pasteLink("https://music.youtube.com/watch?v=$added")
+            ui.findText(Regex("^3:15"), timeoutMs = 150_000)
+            ui.clickAfterScrolling("Add to queue")
+            ui.scrollTo("Start")
+            ui.nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            capture("8-waiting")
+            ui.click(context.getString(R.string.app_menu))
+            ui.click(context.getString(R.string.start_on_wifi_on))
+            SystemClock.sleep(500)
+            capture("9-start-on-wifi")
         } finally {
             instrumentation.runOnMainSync {
                 ActivityLifecycleMonitorRegistry.getInstance()

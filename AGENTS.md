@@ -18,7 +18,10 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 
 ## Where things are
 
-- `DownloadViewModel.kt`: the queue, previews, playlists, and each download from start to save.
+- `Downloads.kt`: the queue and each download from start to save. There is one for the whole app, shared by the
+  screen and the background work. `DownloadViewModel.kt`: the link box, previews, playlists, and settings.
+- `WifiStart.kt`: starts waiting downloads on Wi-Fi. Its comments say which Android job does what and which limits
+  apply. `DownloadNotification.kt` shows their progress.
 - `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
   checked, and packs the page for Android to keep while the app is in the background.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
@@ -29,7 +32,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `AudioConverter.kt` makes a song from a saved video. `BundledFfmpeg.kt` runs FFmpeg and FFprobe for
   it and for the tag steps, and stops them.
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
-- `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
+- `DownloadHistory.kt`: the saved download list. After the app stops, running items come back as Interrupted
+  and waiting ones keep waiting.
 - `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, and
   `EntryThumbnails.kt` loads its picture, from the saved file first.
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.

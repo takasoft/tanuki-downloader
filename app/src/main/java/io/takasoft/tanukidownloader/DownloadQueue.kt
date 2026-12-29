@@ -5,6 +5,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
@@ -46,7 +47,8 @@ internal class DownloadQueue(private val scope: CoroutineScope, slots: Int = 1) 
             } catch (e: Exception) {
                 onFailed(e)
             } finally {
-                jobs.remove(id)
+                // The same item can already run again, after it went back to waiting.
+                if (jobs[id] === coroutineContext.job) jobs.remove(id)
             }
         }
         jobs[id] = job

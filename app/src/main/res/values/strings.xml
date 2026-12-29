@@ -59,4 +59,23 @@
     <string name="leave_playlist_text">Your choices and tag edits here will be lost.</string>
     <string name="leave">Leave</string>
     <string name="stay">Stay</string>
+    <string name="add_to_queue">Add to queue</string>
+    <string name="added_to_queue">Added to the queue</string>
+    <string name="waiting_started">It was waiting in the queue and starts now</string>
+    <string name="start">Start</string>
+    <string name="start_all">Start all</string>
+    <string name="waiting_for_start">Waiting. Tap Start to download.</string>
+    <string name="waiting_for_wifi">Waiting for Wi-Fi.</string>
+    <string name="waiting_for_next_wifi">Waiting. Tap Start, or it starts the next time Wi-Fi connects.</string>
+    <string name="waiting_done" tools:ignore="PluralsCandidate">%1$d of %2$d done.</string>
+    <string name="start_on_wifi">Start on Wi-Fi</string>
+    <string name="start_on_wifi_on">Start on Wi-Fi: On</string>
+    <string name="start_on_wifi_off">Start on Wi-Fi: Off</string>
+    <string name="start_on_wifi_text">Downloads that you add to the queue start when your phone connects to Wi-Fi, also while the app is closed. When Wi-Fi is lost, they wait for it again.</string>
+    <string name="start_on_wifi_note">On the Wi-Fi you already have, they wait for Start. Metered Wi-Fi, such as a phone hotspot, doesn\'t count.</string>
+    <string name="done">Done</string>
+    <string name="downloads_channel">Downloads started by Wi-Fi</string>
+    <string name="downloading">Downloading</string>
+    <string name="downloads_done" tools:ignore="PluralsCandidate">%1$d of %2$d done</string>
+    <string name="cancel">Cancel</string>
 </resources>

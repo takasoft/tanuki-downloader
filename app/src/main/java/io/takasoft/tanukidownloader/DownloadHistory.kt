@@ -41,6 +41,9 @@ internal data class DownloadRecord(
     val channel: String? = null,
     val durationMs: Long? = null,
     val sizeBytes: Long? = null,
+    val onWifi: Boolean = false,
+    val heldOn: String? = null,
+    val doneSources: Set<Int> = emptySet(),
 )
 
 /** The fields of [MediaStoreSaver.Saved], with the content URI as a string. */
@@ -92,10 +95,14 @@ internal object DownloadHistory {
     }
 
     /**
-     * What an item looks like when the app starts again. Work that was waiting or running stopped
-     * with the app, so it comes back as interrupted, ready to retry, and never restarts by itself.
+     * What an item looks like when the app starts again. Queued or running work stopped with the app, so it
+     * comes back as interrupted, ready to retry, and never restarts by itself. The exception is work that Wi-Fi
+     * had started, which goes back to waiting for Wi-Fi. Waiting items stay as they were.
      */
     fun restored(record: DownloadRecord): DownloadRecord = when {
+        record.phase == Phase.Waiting && record.request == null -> record.copy(phase = Phase.Interrupted, status = "Interrupted")
+        record.phase in ACTIVE && record.phase != Phase.Cancelling && record.onWifi && record.request != null ->
+            record.copy(phase = Phase.Waiting, status = "Waiting", onWifi = false, heldOn = null, failedCount = 0)
         record.phase == Phase.Cancelling -> record.copy(phase = Phase.Cancelled,
             status = stoppedStatus("Cancelled", record), finishedAt = record.finishedAt ?: record.createdAt)
         record.phase in ACTIVE -> record.copy(phase = Phase.Interrupted, status = stoppedStatus("Interrupted", record))
@@ -145,6 +152,9 @@ internal object DownloadHistory {
         .putOpt("channel", channel)
         .putOpt("durationMs", durationMs)
         .putOpt("sizeBytes", sizeBytes)
+        .putOpt("onWifi", true.takeIf { onWifi })
+        .putOpt("heldOn", heldOn)
+        .putOpt("doneSources", doneSources.takeIf { it.isNotEmpty() }?.let { JSONArray(it.sorted()) })
 
     private fun JSONObject.toRecord(): DownloadRecord {
         val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
@@ -174,6 +184,9 @@ internal object DownloadHistory {
             channel = text("channel"),
             durationMs = number("durationMs"),
             sizeBytes = number("sizeBytes"),
+            onWifi = optBoolean("onWifi"),
+            heldOn = text("heldOn"),
+            doneSources = optJSONArray("doneSources")?.let { list -> (0 until list.length()).map(list::getInt).toSet() }.orEmpty(),
         )
     }
 
@@ -299,7 +312,8 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
     },
     fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
     createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep, source = source, pageTitle = pageTitle,
-    channel = channel, durationMs = durationMs, sizeBytes = sizeBytes,
+    channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi, heldOn = heldOn,
+    doneSources = doneSources,
 )
 
 internal fun DownloadRecord.toItem() = DownloadItem(
@@ -311,5 +325,6 @@ internal fun DownloadRecord.toItem() = DownloadItem(
     },
     savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
     request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt, source = source,
-    pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes,
+    pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
+    heldOn = heldOn, doneSources = doneSources,
 )

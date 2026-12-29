@@ -12,6 +12,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -140,6 +142,8 @@ class PlaylistPageJourneyTest : Journey() {
             instrumentation.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
         }
         ui.waitFor("the upright screen") { Unit.takeIf { bounds().let { it.width() < it.height() } } }
+        // The turned screen is a new window. Android drops Back while that one doesn't have the focus yet.
+        ui.waitFor("the focus") { Unit.takeIf { hasFocus() } }
 
         back()
         ui.findLabel("Leave this playlist?")
@@ -260,6 +264,14 @@ class PlaylistPageJourneyTest : Journey() {
     }
 
     private fun bounds() = android.graphics.Rect().also { checkNotNull(ui.root()).getBoundsInScreen(it) }
+
+    private fun hasFocus(): Boolean {
+        var focused = false
+        instrumentation.runOnMainSync {
+            focused = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).any { it.hasWindowFocus() }
+        }
+        return focused
+    }
 
     private fun back() {
         instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)

@@ -137,8 +137,8 @@ class PersistenceAcrossInstallTest {
             block(checkNotNull(vm))
         } finally {
             instrumentation.runOnMainSync { store.clear() }
-            // Lets a history write that already started finish before anything else touches the file.
-            Thread.sleep(500)
+            // Nothing else may write the history while the test does.
+            Downloads.forget()
         }
     }
 

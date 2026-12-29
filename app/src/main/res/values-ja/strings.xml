@@ -56,4 +56,23 @@
     <string name="leave_playlist_text">ここでの選択とタグの編集は失われます。</string>
     <string name="leave">閉じる</string>
     <string name="stay">続ける</string>
+    <string name="add_to_queue">キューに追加</string>
+    <string name="added_to_queue">キューに追加しました</string>
+    <string name="waiting_started">キューで待機中だったダウンロードを開始します</string>
+    <string name="start">開始</string>
+    <string name="start_all">すべて開始</string>
+    <string name="waiting_for_start">待機中です。「開始」をタップするとダウンロードします。</string>
+    <string name="waiting_for_wifi">Wi-Fi接続を待っています。</string>
+    <string name="waiting_for_next_wifi">待機中です。「開始」をタップするか、次にWi-Fiに接続したときに始まります。</string>
+    <string name="waiting_done">%2$d件中%1$d件が完了。</string>
+    <string name="start_on_wifi">Wi-Fiで開始</string>
+    <string name="start_on_wifi_on">Wi-Fiで開始: オン</string>
+    <string name="start_on_wifi_off">Wi-Fiで開始: オフ</string>
+    <string name="start_on_wifi_text">キューに追加したダウンロードは、スマートフォンがWi-Fiに接続すると始まります。アプリを閉じていても始まります。Wi-Fiが切れると、再び接続するまで待機します。</string>
+    <string name="start_on_wifi_note">すでに接続しているWi-Fiでは、「開始」をタップするまで待機します。テザリングなどの従量制Wi-Fiは対象外です。</string>
+    <string name="done">完了</string>
+    <string name="downloads_channel">Wi-Fiで始まったダウンロード</string>
+    <string name="downloading">ダウンロード中</string>
+    <string name="downloads_done">%2$d件中%1$d件が完了</string>
+    <string name="cancel">キャンセル</string>
 </resources>

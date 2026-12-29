@@ -10,7 +10,8 @@ another device, and `--keep-emulator` leaves a started emulator running.
 
 The app and its test APK come from one Gradle run and are signed with the standard Android debug key.
 All tests that can run together do. Then come the tests that need something in between: killing the
-app during a tag write, a download, and a conversion, installing the app again as an update, and a
+app during a tag write, a download, and a conversion, Wi-Fi connecting while the app is not running and
+after a restart of the emulator, installing the app again as an update, and a
 backup and restore. Restoring removes the app first, so that part runs on emulators only.
 
 No other app on the device is installed, changed, or removed. The test APK is removed at the end.
@@ -143,6 +144,22 @@ class Device:
                 return
             time.sleep(2)
         raise EmulatorDied("the emulator did not start within 10 minutes")
+
+    def restart(self) -> None:
+        """Restarts Android and waits until it is up again."""
+        say(f"Restarting {self.serial}")
+        subprocess.run(self.adb + ["reboot"], capture_output=True, timeout=60, **HIDDEN)
+        time.sleep(10)
+        started = time.time()
+        while time.time() - started < 300:
+            try:
+                if self.alive() and self.shell("getprop sys.boot_completed", timeout=30) == "1":
+                    self.shell("setprop debug.hwui.drawing_enabled 1")
+                    return
+            except EmulatorDied:
+                pass  # It answers for a moment and goes away again while it starts.
+            time.sleep(2)
+        raise EmulatorDied("the device did not come back after a restart")
 
     def settle(self, limit: float = 300) -> None:
         """Waits until Android's work after a boot is done: 15 seconds in a row under 20% CPU use."""
@@ -368,6 +385,38 @@ class Gate:
         if self.step(test, argument, "kill", crash_expected=True):
             self.step(test, argument, "verify")
 
+    def wifi_start(self) -> None:
+        """Wi-Fi starts a waiting download after the app was killed, and after the phone was restarted."""
+        test, argument = "WifiStartKilledTest", "wifiStart"
+        permission = f"{PACKAGE} android.permission.POST_NOTIFICATIONS"
+
+        def reconnect() -> None:
+            self.device.shell("svc wifi disable")
+            time.sleep(15)
+            self.device.shell("svc wifi enable")
+
+        for add, connect in (("add", lambda: self.device.shell("svc wifi enable")), ("addOnWifi", reconnect),
+                             ("addOnWifi", self.device.restart)):
+            if connect == self.device.restart and not self.device.is_emulator:
+                self.results.append(Result(f"{test} [restart]", "skipped", 0, "it restarts the device, so it runs on emulators only"))
+                continue
+            try:
+                # The test refuses the permission in Android's own dialog, which only comes up if nobody answered it.
+                self.device.shell(f"pm revoke {permission}; pm clear-permission-flags {permission} user-set user-fixed")
+                if not self.step(test, argument, add, crash_expected=True):
+                    continue
+                self.device.run("logcat", "-c")
+                connect()
+                started = time.time()
+                while time.time() - started < 120 and "Wi-Fi started" not in self.device.run("logcat", "-d", "-s", "TanukiDownloader"):
+                    time.sleep(2)
+                time.sleep(5)
+                log = self.device.run("logcat", "-d", "-v", "threadtime")
+                (self.out / f"wifi-start-{len(self.results)}.log").write_text(log, encoding="utf-8")
+                self.step(test, argument, "verify")
+            finally:
+                self.device.shell("svc wifi enable; content delete --uri content://telephony/carriers --where \"name='TanukiTest'\"")
+
     def persistence(self) -> None:
         """Settings and history after an update, and on an emulator also after a backup and restore."""
         test, argument = "PersistenceAcrossInstallTest", "tanukiPersistence"
@@ -408,6 +457,7 @@ class Gate:
         self.killed("KilledWriteTest", "killedWrite")
         self.killed("KilledDownloadTest", "killedDownload")
         self.killed("KilledConversionTest", "killedConversion")
+        self.wifi_start()
         self.persistence()
         if live:
             say("Real YouTube, which never fails the gate")
@@ -423,6 +473,11 @@ class Gate:
 
     def run_some(self, tests: str) -> None:
         self.install_both()
+        if "WifiStartKilledTest" in tests.split(","):
+            self.wifi_start()
+            tests = ",".join(t for t in tests.split(",") if t != "WifiStartKilledTest")
+            if not tests:
+                return
         names = ",".join(t if "." in t.split("#")[0] else f"{PACKAGE}.{t}" for t in tests.split(","))
         self.results += self.instrument("some", {"class": names})
 
