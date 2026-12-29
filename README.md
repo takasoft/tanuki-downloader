@@ -16,7 +16,7 @@ These were made from generated test media, not real songs or videos.
 <p>
 <img src="docs/screenshots/main.png" alt="The main screen with a link box and download options" width="200">
 <img src="docs/screenshots/preview.png" alt="A link preview before downloading" width="200">
-<img src="docs/screenshots/playlist.png" alt="Choosing which playlist items to download" width="200">
+<img src="docs/screenshots/playlist.png" alt="A playlist's page with its songs, their pictures and lengths, and which ones are already saved" width="200">
 </p>
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
@@ -31,8 +31,12 @@ These were made from generated test media, not real songs or videos.
 - **Link previews.** See the title and thumbnail before you download. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
   search.
-- **Playlists and Mixes.** Review the items, pick the ones you want, and edit each one's title,
-  artist, and album before downloading.
+- **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
+  length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
+  format, and edit each song's title, artist, and album before downloading. Songs you already have in
+  that format are marked and start unchecked. A search only hides songs, so the ones you picked stay
+  picked. Private and deleted videos are listed but can't be picked. File sizes aren't shown, because
+  YouTube would have to be asked about every song separately.
 - **Video or audio.** Video is saved as MP4 at Auto, 480p, 720p, or 1080p. Audio is saved as
   M4A, with the thumbnail embedded as cover art. If the cover art can't be fetched, the
   download still finishes without it.
@@ -86,7 +90,7 @@ The app contacts these servers, and only for these reasons:
 | Server | Why |
 | --- | --- |
 | `www.youtube.com` | Link previews (through YouTube's public oEmbed page), and the video, playlist, and Mix pages that yt-dlp reads to download |
-| `i.ytimg.com` | Thumbnails for previews, cover art, and entries in the download queue. A finished entry uses the picture in its own file, and only asks this server when the file has none or is gone |
+| `i.ytimg.com` | Thumbnails for previews, cover art, entries in the download queue, and a playlist's page. The page asks for its cover and for the songs that are on screen, not for the whole list. Finished entries and saved songs use the picture in their own file, and only ask this server when the file has none or is gone |
 | YouTube's media servers | The video and audio files you download |
 | `api.github.com` and GitHub release downloads | Automatic yt-dlp updates, described below |
 
@@ -130,7 +134,7 @@ The format is:
 The playlist name never goes into the album tag, and the position never goes into the track
 number. Those stay free for the real album.
 
-If you download a second playlist that contains a song you already saved, the app adds the new
+Songs you already saved start unchecked on a playlist's page. If you check one, the app adds the new
 playlist's line to the existing file instead of downloading it again. It builds an updated copy
 with the new tag, keeping every other tag and the cover art, and checks that copy before writing
 it over the file. A backup of the original is kept until the new content has been written and

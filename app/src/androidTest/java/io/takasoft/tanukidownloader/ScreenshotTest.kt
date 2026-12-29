@@ -48,7 +48,9 @@ class ScreenshotTest {
         val ids = List(3) { Fixtures.videoId() }
         val shared = Fixtures.videoId()
         val searched = Fixtures.videoId()
-        val created = (ids + shared).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
+        // Listed on the playlist page only: two songs that are already saved, a private video, and two more.
+        val listed = List(5) { Fixtures.videoId() }
+        val created = (ids + shared + listed).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
         try {
             work.mkdirs()
             out.mkdirs()
@@ -73,11 +75,22 @@ class ScreenshotTest {
                 "sine=frequency=440:sample_rate=44100", "-t", "154", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", clip.absolutePath)
             server.watchPage(searched, "Sample Clip in the Evening", clip, height = 720)
+            val more = listOf("Test Band - Saved Tone", "夜のサンプル曲", "[Private video]", "Sample Artist - Long Tone (Live Test)", "Test Band - Last Tone")
+            listed.forEachIndexed { index, id -> server.previewPages(id, more[index], "Sample Channel", picture((index + 3) % 5)) }
+            for (index in 0..1) {
+                store.save(Fixtures.song(context, work, "${more[index]} [${listed[index]}]", seconds = 3), MediaKind.AUDIO)
+            }
             TestHooks.playlistJson = { _, _ ->
-                JSONObject().put("_type", "playlist").put("id", "PLsample").put("title", "Sample Playlist")
-                    .put("entries", JSONArray(ids.mapIndexed { index, id ->
-                        JSONObject().put("_type", "url").put("id", id).put("title", titles[index])
-                            .put("url", "https://www.youtube.com/watch?v=$id")
+                JSONObject().put("_type", "playlist").put("id", "PLsample").put("title", "Sample Playlist").put("channel", "Sample Channel")
+                    .put("entries", JSONArray((ids + listed).mapIndexed { index, id ->
+                        val title = (titles + more)[index]
+                        JSONObject().put("_type", "url").put("id", id).put("title", title)
+                            .put("url", "https://www.youtube.com/watch?v=$id").apply {
+                                if (title != "[Private video]") {
+                                    put("duration", 180 + index * 25)
+                                    put("channel", if (title.startsWith("Test")) "Test Band - Topic" else "Sample Artist")
+                                }
+                            }
                     })).toString()
             }
 
@@ -95,14 +108,22 @@ class ScreenshotTest {
 
             ui.enterText("Paste a link or type words to search", "")
             ui.pasteLink("https://music.youtube.com/playlist?list=PLsample")
-            ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+            ui.findLabel("Search songs", timeoutMs = 30_000)
+            SystemClock.sleep(1_500)
             capture("3-playlist")
+            ui.enterText("Search songs", "test band")
+            ui.findLabel("5 selected, 3 not shown")
+            capture("3-playlist-search")
+            ui.click("Clear search")
             ui.click("Edit tags for ${titles[0]}")
             ui.findLabel("Edit tags")
             ui.enterText("Album (optional)", "Sample Album")
             capture("4-edit-tags")
             ui.click("Save")
             ui.waitUntilGone("Edit tags")
+            ui.scrollTo("Test Band - Last Tone")
+            ui.click("Test Band - Last Tone")
+            ui.click("Sample Artist - Long Tone (Live Test)")
             ui.click("Download 3")
             for (id in ids) {
                 ui.waitFor("$id to be saved", timeoutMs = 180_000) {

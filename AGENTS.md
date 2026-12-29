@@ -19,6 +19,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 ## Where things are
 
 - `DownloadViewModel.kt`: the queue, previews, playlists, and each download from start to save.
+- `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
+  checked, and packs the page for Android to keep while the app is in the background.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
   runs the daily automatic yt-dlp update.
 - `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs

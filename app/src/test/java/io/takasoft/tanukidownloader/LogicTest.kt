@@ -132,17 +132,6 @@ class LogicTest {
         assertTrue(invalid(null).startsWith("Paste"))
     }
 
-    @Test fun playlistDefaultsToAllAvailableItemsAndDownloadsOnlySelectedEntries() {
-        val first = PlaylistEntry("First song", "https://www.youtube.com/watch?v=aaaaaaaaaaa")
-        val second = PlaylistEntry("Second song", "https://www.youtube.com/watch?v=bbbbbbbbbbb")
-        val playlist = PlaylistSelection(listOf(first, PlaylistEntry("Unavailable song", null), second, first))
-
-        assertEquals(listOf(first.url, second.url, first.url), playlist.selectedUrls())
-        assertEquals(listOf(second.url, first.url), playlist.toggle(0).toggle(1).selectedUrls())
-        assertTrue(playlist.toggleAll().selectedUrls().isEmpty())
-        assertEquals(listOf(first.url), playlist.toggleAll().toggle(3).selectedUrls())
-    }
-
     @Test fun videoOptionsMergeMp4AndNeverUsePlaylists() {
         val opts = YtDlpOptions.build(MediaKind.VIDEO, tmp.root).toMap()
         assertEquals("mp4", opts["--merge-output-format"])
@@ -284,7 +273,7 @@ class LogicTest {
             "https://www.youtube.com/watch?v=${songs[0]}&list=RDATgi" to PlaylistLinks.MIX_LIMIT,
         ), fake.calls)
         assertTrue("the placeholder song is never offered", selection.entries.none { probe in it.url.orEmpty() })
-        assertEquals(PlaylistLinks.MIX_LIMIT, selection.selected.size)
+        assertEquals(PlaylistLinks.MIX_LIMIT, selection.selected(MediaKind.AUDIO).size)
         assertTrue(selection.capped)
     }
 

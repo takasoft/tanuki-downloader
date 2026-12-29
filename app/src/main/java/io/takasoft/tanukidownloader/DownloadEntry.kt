@@ -1,12 +1,12 @@
 package io.takasoft.tanukidownloader
 
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -52,6 +52,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -86,7 +87,7 @@ internal fun DownloadEntry(
         .pointerInput(Unit) { detectTapGestures { expanded = !expanded } }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EntryThumbnail(item)
+                EntryThumbnail(item.thumbnailFile, item.thumbnailVideoId)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(EntryDetails.title(item), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                         maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
@@ -173,31 +174,30 @@ private fun sourceName(source: LinkSource) = stringResource(when (source) {
     LinkSource.CONVERTED -> R.string.source_converted
 })
 
+/** Every small picture is loaded for this width, so the queue and a playlist's page share them. */
+private val THUMBNAIL_WIDTH = 88.dp
+
 /**
- * The entry's picture, or a plain sign until it loads and when there is none. The list only builds
- * entries that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
+ * A video's picture, or a plain sign until it loads and when there is none. Lists only build entries
+ * that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
  */
 @Composable
-private fun EntryThumbnail(item: DownloadItem) {
+internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_WIDTH) {
     val context = LocalContext.current
-    BoxWithConstraints(
-        Modifier.width(88.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+    Box(
+        Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.outlineVariant),
         contentAlignment = Alignment.Center,
     ) {
-        val width = with(LocalDensity.current) { maxWidth.roundToPx() }
-        val file = item.thumbnailFile
-        val videoId = item.thumbnailVideoId
+        val pixels = with(LocalDensity.current) { THUMBNAIL_WIDTH.roundToPx() }
         // Kept while a better one loads, so the picture doesn't blink when the download is saved.
         var image by remember { mutableStateOf(EntryThumbnails.cached(file, videoId)) }
-        LaunchedEffect(file, videoId, width) {
-            EntryThumbnails.load(context.applicationContext, file, videoId, width, width * 9 / 16)?.let { image = it }
+        LaunchedEffect(file, videoId, pixels) {
+            EntryThumbnails.load(context.applicationContext, file, videoId, pixels, pixels * 9 / 16)?.let { image = it }
         }
         image?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } ?: Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

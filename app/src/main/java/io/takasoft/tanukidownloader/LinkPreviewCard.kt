@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -57,7 +58,7 @@ internal fun LinkPreviewCard(
     Card(Modifier.fillMaxWidth().testTag("linkPreview")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                preview.thumbnailUrl?.let { RemoteThumbnail(it) }
+                preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, "Video thumbnail") }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(preview.title ?: "Loading title…", style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -145,9 +146,9 @@ private fun Description(text: String) {
 
 /** A small 16:9 thumbnail from the web, with a plain box until it loads or when it can't. */
 @Composable
-private fun RemoteThumbnail(url: String) {
+internal fun RemoteThumbnail(url: String, width: Dp, description: String?) {
     BoxWithConstraints(
-        Modifier.width(144.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+        Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         val px = with(LocalDensity.current) { maxWidth.roundToPx() }
@@ -156,7 +157,7 @@ private fun RemoteThumbnail(url: String) {
             if (image == null) image = RemoteThumbnails.load(url, px)
         }
         image?.let {
-            Image(it.asImageBitmap(), contentDescription = "Video thumbnail", contentScale = ContentScale.Crop,
+            Image(it.asImageBitmap(), contentDescription = description, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().testTag("previewThumbnail"))
         } ?: Box(Modifier.fillMaxSize())
     }

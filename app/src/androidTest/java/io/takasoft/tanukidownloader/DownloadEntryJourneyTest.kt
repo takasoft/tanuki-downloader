@@ -54,7 +54,7 @@ class DownloadEntryJourneyTest : Journey() {
         share("https://youtu.be/$song")
         awaitSaved(MediaKind.AUDIO, song)
         ui.pasteLink("https://www.youtube.com/playlist?list=PLdetail")
-        ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+        ui.findLabel("Search songs", timeoutMs = 30_000)
         ui.click("Download 2")
         listed.forEach { awaitSaved(MediaKind.AUDIO, it) }
         val finished = waitForHistory { items -> items.size == 3 && items.all { it.finishedAt != null } }

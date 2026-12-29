@@ -312,7 +312,7 @@ class DownloadJourneyTest : Journey() {
         launch()
         ui.select("Audio (M4A)")
         ui.pasteLink("https://www.youtube.com/playlist?list=PLpart$tag")
-        ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+        ui.findLabel("Search songs", timeoutMs = 30_000)
         ui.click("Download 3")
         val saved = listOf(ids[0], ids[2]).map { awaitSaved(MediaKind.AUDIO, it) }
         ui.findLabel("Saved 2 of 3. 1 failed.", timeoutMs = 60_000)

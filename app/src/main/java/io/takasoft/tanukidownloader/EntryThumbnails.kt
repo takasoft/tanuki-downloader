@@ -14,7 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
 /**
- * Small pictures for the download queue. A saved file's own cover art or video frame comes first and
+ * Small pictures for the download queue and the playlist page. A saved file's own cover art or video frame comes first and
  * needs no network. Without one, it is the same YouTube image that a link preview shows. Only entries
  * on screen ask for one, a few load at a time, and the cache keeps about a hundred.
  */

@@ -72,9 +72,8 @@ class ComposingInputTest {
                 onSearch = { searches += it }, onKind = {}, onVideoQuality = {},
                 onTitle = { title -> state.update { it.copy(title = title) } },
                 onDownload = onDownload, onCancelDownload = {}, onRemoveDownload = {}, onCancelPreview = {},
-                onClearFinished = {}, onPlay = {}, onShare = {}, onOverwrite = {}, onPlaylistToggle = {},
-                onPlaylistToggleAll = {}, onPlaylistTags = { _, _, _, _ -> }, onPlaylistDismiss = {},
-                onPlaylistDownload = {}, onDownloadPreview = onDownloadPreview,
+                onClearFinished = {}, onPlay = {}, onShare = {}, onOverwrite = {},
+                onDownloadPreview = onDownloadPreview,
             )
         }
     }

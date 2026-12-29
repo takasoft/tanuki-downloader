@@ -3,9 +3,11 @@ package io.takasoft.tanukidownloader
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.text.format.Formatter
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -16,10 +18,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -55,6 +59,7 @@ data class UiState(
     /** Result of the last multi-link batch, including every skipped link and why. */
     val notice: String? = null,
     val loadingPlaylist: Boolean = false,
+    /** The open playlist page. */
     val playlist: PlaylistSelection? = null,
     /** The single video a pasted or shared link points to, shown before anything downloads. */
     val preview: LinkPreview? = null,
@@ -179,8 +184,12 @@ data class DownloadRequest(val sources: List<DownloadSource>, val options: Downl
  * The queue survives rotation, but Android may stop the app in the background. The queue and its
  * history are saved in [DownloadHistory.FILE_NAME], so finished items stay listed after restarts,
  * updates, and restores, and work that was cut off comes back as interrupted.
+ *
+ * An open playlist page is kept in [handle] instead, because it only matters until the user is done with
+ * it. Android brings it back after stopping the app in the background, but not after the user closes it.
  */
-class DownloadViewModel(app: Application) : AndroidViewModel(app) {
+class DownloadViewModel @JvmOverloads constructor(app: Application, handle: SavedStateHandle = SavedStateHandle()) :
+    AndroidViewModel(app) {
     private val preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(UiState(
         kind = preferences.getString(PREFERRED_KIND, null)?.let { saved ->
@@ -217,6 +226,24 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     internal val savedFilesChecked = CompletableDeferred<Unit>()
 
     init {
+        handle.get<Bundle>(PLAYLIST_PAGE)?.getByteArray(PLAYLIST_PAGE)?.let(SavedPlaylistPage::decode)?.let { page ->
+            _state.update { it.copy(url = page.url, linkSource = page.source, overwrite = page.overwrite, playlist = page.playlist) }
+        }
+        handle.setSavedStateProvider(PLAYLIST_PAGE) {
+            val state = _state.value
+            Bundle().apply {
+                state.playlist?.let { putByteArray(PLAYLIST_PAGE, SavedPlaylistPage(state.url, state.linkSource, state.overwrite, it).encode()) }
+            }
+        }
+        // A download can finish while the page is open, so its saved marks follow the queue.
+        viewModelScope.launch {
+            _state.map { state -> if (state.playlist == null) null else state.downloads.map { it.saved?.uri to it.savedCount } }
+                .distinctUntilChanged().collectLatest { files ->
+                    if (files == null) return@collectLatest
+                    val saved = savedVideos()
+                    _state.update { it.copy(playlist = it.playlist?.withSaved(saved)) }
+                }
+        }
         // The app may have been stopped while it was writing a playlist tag into a saved file.
         viewModelScope.launch(Dispatchers.IO) { SavedFileRewriter(app).recover() }
         // A download that was running when the app was killed left its working folder behind. At the
@@ -575,11 +602,37 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun togglePlaylistEntry(index: Int) = _state.update {
-        it.copy(playlist = it.playlist?.toggle(index))
+    private fun updatePlaylist(change: (PlaylistSelection, MediaKind) -> PlaylistSelection) =
+        _state.update { state -> state.copy(playlist = state.playlist?.let { change(it, state.kind) }) }
+
+    fun togglePlaylistEntry(index: Int) = updatePlaylist { playlist, kind -> playlist.toggle(index, kind) }
+
+    fun toggleShownPlaylistEntries() = updatePlaylist { playlist, kind -> playlist.toggleShown(kind) }
+
+    fun selectNewPlaylistEntries() = updatePlaylist { playlist, _ -> playlist.newOnly() }
+
+    fun setPlaylistQuery(query: String) = updatePlaylist { playlist, _ -> playlist.copy(query = query) }
+
+    /** This app's saved files by format and video. An unreadable media store only means that nothing is marked as saved. */
+    private suspend fun savedVideos(): Map<MediaKind, Map<String, MediaStoreSaver.Saved>> = withContext(Dispatchers.IO) {
+        try {
+            MediaKind.entries.associateWith(store::byVideoId)
+        } catch (e: IOException) {
+            Log.w(TAG, "could not look up saved songs", e)
+            emptyMap()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "could not look up saved songs", e)
+            emptyMap()
+        }
     }
 
-    fun toggleAllPlaylistEntries() = _state.update { it.copy(playlist = it.playlist?.toggleAll()) }
+    private fun PlaylistSelection.withSaved(files: Map<MediaKind, Map<String, MediaStoreSaver.Saved>>): PlaylistSelection {
+        val listed = entries.mapNotNull { it.videoId }.toSet()
+        val own = files.mapValues { (_, byVideo) -> byVideo.filterKeys { it in listed } }
+        // Cover art is the video's thumbnail. A video's own picture is any frame, so a song comes first.
+        val pictures = own[MediaKind.VIDEO].orEmpty() + own[MediaKind.AUDIO].orEmpty()
+        return copy(savedIds = own.mapValues { it.value.keys }, pictures = pictures.mapValues { it.value.uri })
+    }
 
     /**
      * Sets one playlist item's title, artist, and album. A blank field keeps what yt-dlp finds, and so
@@ -601,7 +654,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadPlaylistSelection() {
         val current = _state.value
         val playlist = current.playlist ?: return
-        val sources = playlist.selectedIndexed().mapNotNull { (index, entry) ->
+        val sources = playlist.selectedIndexed(current.kind).mapNotNull { (index, entry) ->
             entry.url?.let { DownloadSource(it, entry.customTitle, entry.customArtist, entry.customAlbum, index + 1) }
         }
         if (sources.isNotEmpty()) {
@@ -705,9 +758,13 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     YtDlpRuntime.use(getApplication(), "playlist") { it.execute(request).out }
                 }
-                val selection = withContext(Dispatchers.Default) { loader.load(url) }
+                val selection = coroutineScope {
+                    // Looked up meanwhile, so the page doesn't wait for it and opens with its marks in place.
+                    val saved = async { savedVideos() }
+                    withContext(Dispatchers.Default) { loader.load(url).withSaved(saved.await()) }
+                }
                 _state.update {
-                    if (selection.selected.isEmpty()) {
+                    if (selection.entries.all { entry -> entry.url == null }) {
                         it.copy(loadingPlaylist = false, error = "No downloadable items were found in this playlist.")
                     } else {
                         it.copy(loadingPlaylist = false, playlist = selection)
@@ -1267,6 +1324,7 @@ class DownloadViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "TanukiDownloader"
+        private const val PLAYLIST_PAGE = "playlist_page"
         private val leftoversChecked = AtomicBoolean()
         /** How a saved single video's status starts. */
         internal const val SAVED_TO = "Saved to "

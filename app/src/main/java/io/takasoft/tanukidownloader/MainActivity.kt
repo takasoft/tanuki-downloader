@@ -21,14 +21,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -36,9 +34,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -63,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -121,49 +118,66 @@ class MainActivity : ComponentActivity() {
                         if (event.source != LinkSource.PASTED) downloadScroll.showEntry(state.downloads, event.itemId)
                         vm.queueEventShown(event)
                     }
-                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        AppBar(
-                            state.folders, onFoldersSaved = vm::setFolders,
-                            parallelDownloads = state.parallelDownloads,
-                            onParallelDownloads = vm::setParallelDownloads,
-                            previewShared = state.previewShared,
-                            onPreviewShared = vm::setPreviewShared,
-                            previewPasted = state.previewPasted,
-                            onPreviewPasted = vm::setPreviewPasted,
-                            previewSearch = state.previewSearch,
-                            onPreviewSearch = vm::setPreviewSearch,
+                    val playlist = state.playlist
+                    // Keeps the main screen's own state, such as opened entries, while the page covers it.
+                    val screens = rememberSaveableStateHolder()
+                    if (playlist != null) {
+                        PlaylistPage(
+                            playlist = playlist,
+                            kind = state.kind,
+                            quality = state.videoQuality,
+                            overwrite = state.overwrite,
+                            liveQuery = { vm.state.value.playlist?.query.orEmpty() },
+                            onQuery = vm::setPlaylistQuery,
+                            onToggle = vm::togglePlaylistEntry,
+                            onToggleShown = vm::toggleShownPlaylistEntries,
+                            onNewOnly = vm::selectNewPlaylistEntries,
+                            onTags = vm::setPlaylistTags,
+                            onKind = vm::setKind,
+                            onQuality = vm::setVideoQuality,
+                            onClose = vm::dismissPlaylist,
+                            onDownload = vm::downloadPlaylistSelection,
                         )
-                        Box(Modifier.weight(1f)) {
-                            DownloaderScreen(
-                                state = state,
-                                live = { vm.state.value },
-                                scroll = downloadScroll,
-                                onUrlChange = vm::editUrl,
-                                onSearch = ::searchYouTube,
-                                onKind = vm::setKind,
-                                onVideoQuality = vm::setVideoQuality,
-                                onTitle = vm::setTitle,
-                                onArtist = vm::setArtist,
-                                onAlbum = vm::setAlbum,
-                                onDownload = vm::start,
-                                onCancelDownload = vm::cancel,
-                                onRemoveDownload = vm::remove,
-                                onCancelPreview = vm::cancelPreview,
-                                onClearFinished = vm::clearFinished,
-                                onPlay = ::playSaved,
-                                onShare = ::shareSaved,
-                                onOverwrite = vm::setOverwrite,
-                                onPlaylistToggle = vm::togglePlaylistEntry,
-                                onPlaylistToggleAll = vm::toggleAllPlaylistEntries,
-                                onPlaylistTags = vm::setPlaylistTags,
-                                onPlaylistDismiss = vm::dismissPlaylist,
-                                onPlaylistDownload = vm::downloadPlaylistSelection,
-                                onRetryDownload = vm::retry,
-                                onConvert = vm::convertToAudio,
-                                onDownloadPreview = vm::downloadPreview,
-                                onDismissLinkPreview = vm::dismissLinkPreview,
-                                errorReport = vm::errorReport,
+                    } else screens.SaveableStateProvider("main") {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            AppBar(
+                                state.folders, onFoldersSaved = vm::setFolders,
+                                parallelDownloads = state.parallelDownloads,
+                                onParallelDownloads = vm::setParallelDownloads,
+                                previewShared = state.previewShared,
+                                onPreviewShared = vm::setPreviewShared,
+                                previewPasted = state.previewPasted,
+                                onPreviewPasted = vm::setPreviewPasted,
+                                previewSearch = state.previewSearch,
+                                onPreviewSearch = vm::setPreviewSearch,
                             )
+                            Box(Modifier.weight(1f)) {
+                                DownloaderScreen(
+                                    state = state,
+                                    live = { vm.state.value },
+                                    scroll = downloadScroll,
+                                    onUrlChange = vm::editUrl,
+                                    onSearch = ::searchYouTube,
+                                    onKind = vm::setKind,
+                                    onVideoQuality = vm::setVideoQuality,
+                                    onTitle = vm::setTitle,
+                                    onArtist = vm::setArtist,
+                                    onAlbum = vm::setAlbum,
+                                    onDownload = vm::start,
+                                    onCancelDownload = vm::cancel,
+                                    onRemoveDownload = vm::remove,
+                                    onCancelPreview = vm::cancelPreview,
+                                    onClearFinished = vm::clearFinished,
+                                    onPlay = ::playSaved,
+                                    onShare = ::shareSaved,
+                                    onOverwrite = vm::setOverwrite,
+                                    onRetryDownload = vm::retry,
+                                    onConvert = vm::convertToAudio,
+                                    onDownloadPreview = vm::downloadPreview,
+                                    onDismissLinkPreview = vm::dismissLinkPreview,
+                                    errorReport = vm::errorReport,
+                                )
+                            }
                         }
                     }
                 }
@@ -361,11 +375,6 @@ internal fun DownloaderScreen(
     onPlay: (MediaStoreSaver.Saved) -> Unit,
     onShare: (MediaStoreSaver.Saved) -> Unit,
     onOverwrite: (Boolean) -> Unit,
-    onPlaylistToggle: (Int) -> Unit,
-    onPlaylistToggleAll: () -> Unit,
-    onPlaylistTags: (index: Int, title: String, artist: String, album: String) -> Unit,
-    onPlaylistDismiss: () -> Unit,
-    onPlaylistDownload: () -> Unit,
     onRetryDownload: (String) -> Unit = {},
     onConvert: (String) -> Unit = {},
     onDownloadPreview: () -> Unit = {},
@@ -537,11 +546,6 @@ internal fun DownloaderScreen(
             }
         }
     }
-
-    state.playlist?.let { playlist ->
-        PlaylistDialog(playlist, onPlaylistToggle, onPlaylistToggleAll, onPlaylistTags,
-            onPlaylistDismiss, onPlaylistDownload)
-    }
 }
 
 @Composable
@@ -567,66 +571,3 @@ internal fun formatName(kind: MediaKind, quality: VideoQuality) =
 /** Builds the Copy error details text: message, details, link, format, step, and when it failed. */
 internal typealias ErrorReporter =
     suspend (String, String?, String?, String?, FailedStep?, Long?) -> String
-
-@Composable
-private fun PlaylistDialog(
-    playlist: PlaylistSelection,
-    onToggle: (Int) -> Unit,
-    onToggleAll: () -> Unit,
-    onTags: (index: Int, title: String, artist: String, album: String) -> Unit,
-    onDismiss: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose playlist items") },
-        text = {
-            Column {
-                TextButton(onClick = onToggleAll) { Text(if (playlist.allSelected) "Clear all" else "Select all") }
-                if (playlist.capped) {
-                    Text("This mix keeps going, so only its first ${playlist.entries.size} songs are shown.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    itemsIndexed(playlist.entries) { index, entry ->
-                        val checked = index in playlist.selected
-                        val available = entry.url != null
-                        Row(
-                            modifier = Modifier.fillMaxWidth().toggleable(
-                                value = checked, enabled = available, role = Role.Checkbox,
-                                onValueChange = { onToggle(index) },
-                            ).padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = available)
-                            val label = entry.customTitle ?: entry.title
-                            Text(if (available) label else "$label (unavailable)", modifier = Modifier.weight(1f))
-                            if (available) {
-                                IconButton(onClick = { editing = index }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit tags for $label")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDownload, enabled = playlist.selected.isNotEmpty()) {
-                Text("Download ${playlist.selected.size}")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-    editing?.let { index ->
-        playlist.entries.getOrNull(index)?.let { entry ->
-            EditTagsDialog(entry.customTitle ?: entry.title, entry.customArtist.orEmpty(), entry.customAlbum.orEmpty(),
-                onDismiss = { editing = null }, onSave = { title, artist, album ->
-                    onTags(index, title, artist, album)
-                    editing = null
-                })
-        }
-    }
-}

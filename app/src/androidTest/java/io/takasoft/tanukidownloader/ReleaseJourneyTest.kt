@@ -241,7 +241,7 @@ class ReleaseJourneyTest : Journey() {
         launch()
         ui.select("Audio (M4A)")
         ui.pasteLink("https://music.youtube.com/playlist?list=PLgate$tag&si=gate")
-        ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+        ui.findLabel("Search songs", timeoutMs = 30_000)
         ui.click("Edit tags for Gate Artist - Road 1 $tag")
         ui.findLabel("Edit tags")
         ui.enterText("Artist (optional)", "Edited Artist $tag")
@@ -265,12 +265,15 @@ class ReleaseJourneyTest : Journey() {
         assertNull(coverOf(saved[0].uri))
         assertNull(coverOf(saved[1].uri))
 
-        // The second playlist lists the songs in the other order. Both are already saved, so only
-        // their grouping tags change.
+        // The second playlist lists the songs in the other order. Both are already saved, so they start
+        // unchecked. Choosing them only changes their grouping tags.
         listed = second to ids.reversed()
         ui.enterText("Paste a link or type words to search", "")
         ui.pasteLink("https://music.youtube.com/playlist?list=PLgate$tag&si=again")
-        ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+        ui.findLabel("Search songs", timeoutMs = 30_000)
+        ui.findLabel("2 already downloaded")
+        ui.findLabel("0 selected")
+        ui.click("Select all")
         ui.click("Download 2")
         ui.waitFor("the second playlist's lines", timeoutMs = 180_000) {
             listOf(groupingOf(store.findSaved(saved[0].uri)!!), groupingOf(store.findSaved(saved[1].uri)!!))
