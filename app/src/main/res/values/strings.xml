@@ -73,6 +73,15 @@
     <string name="start_on_wifi_off">Start on Wi-Fi: Off</string>
     <string name="start_on_wifi_text">Downloads that you add to the queue start when your phone connects to Wi-Fi, also while the app is closed. When Wi-Fi is lost, they wait for it again.</string>
     <string name="start_on_wifi_note">On the Wi-Fi you already have, they wait for Start. Metered Wi-Fi, such as a phone hotspot, doesn\'t count.</string>
+    <string name="new_links">New links</string>
+    <string name="new_links_download">New links: Download now</string>
+    <string name="new_links_queue">New links: Add to queue</string>
+    <string name="new_links_text">For links that don\'t open a preview first: ones that you share, paste, or pick in search, and several pasted at once.</string>
+    <string name="download_now">Download now</string>
+    <string name="download_now_text">It starts right away, on any network.</string>
+    <string name="queue_links_text">It waits until you tap Start, or until your phone connects to Wi-Fi.</string>
+    <string name="queue_links_text_no_wifi">It waits until you tap Start.</string>
+    <string name="new_links_note">Previews and playlists have a button for each, so you choose there.</string>
     <string name="done">Done</string>
     <string name="downloads_channel">Downloads started by Wi-Fi</string>
     <string name="downloading">Downloading</string>

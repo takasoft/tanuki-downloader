@@ -178,6 +178,8 @@ class MainActivity : ComponentActivity() {
                                 onPreviewPasted = vm::setPreviewPasted,
                                 previewSearch = state.previewSearch,
                                 onPreviewSearch = vm::setPreviewSearch,
+                                queueLinks = state.queueLinks,
+                                onQueueLinks = vm::setQueueLinks,
                                 startOnWifi = state.startOnWifi,
                                 onStartOnWifi = vm::setStartOnWifi,
                             )
@@ -257,6 +259,8 @@ class MainActivity : ComponentActivity() {
         onPreviewPasted: (Boolean) -> Unit,
         previewSearch: Boolean,
         onPreviewSearch: (Boolean) -> Unit,
+        queueLinks: Boolean,
+        onQueueLinks: (Boolean) -> Unit,
         startOnWifi: Boolean,
         onStartOnWifi: (Boolean) -> Unit,
     ) {
@@ -265,10 +269,12 @@ class MainActivity : ComponentActivity() {
         var showParallel by rememberSaveable { mutableStateOf(false) }
         var showPreviews by rememberSaveable { mutableStateOf(false) }
         var showWifi by rememberSaveable { mutableStateOf(false) }
+        var showNewLinks by rememberSaveable { mutableStateOf(false) }
+        if (showNewLinks) NewLinksDialog(queueLinks, startOnWifi, onQueueLinks, onDismiss = { showNewLinks = false })
         if (showWifi) StartOnWifiDialog(startOnWifi, onStartOnWifi, onDismiss = { showWifi = false })
         if (showPreviews) {
             LinkPreviewsDialog(previewShared, onPreviewShared, previewPasted, onPreviewPasted,
-                previewSearch, onPreviewSearch, onDismiss = { showPreviews = false })
+                previewSearch, onPreviewSearch, queueLinks, onDismiss = { showPreviews = false })
         }
         if (showFolders) {
             SaveFoldersDialog(folders, onDismiss = { showFolders = false }, onSave = {
@@ -308,6 +314,12 @@ class MainActivity : ComponentActivity() {
                         showMenu = false
                         showPreviews = true
                     }, modifier = Modifier.testTag("linkPreviewsMenu"))
+                    DropdownMenuItem(text = {
+                        Text(stringResource(if (queueLinks) R.string.new_links_queue else R.string.new_links_download))
+                    }, onClick = {
+                        showMenu = false
+                        showNewLinks = true
+                    }, modifier = Modifier.testTag("newLinksMenu"))
                     DropdownMenuItem(
                         text = { Text(if (updatingYtDlp) "Updating yt-dlp…" else "Update yt-dlp now") },
                         enabled = !updatingYtDlp,
@@ -496,8 +508,8 @@ internal fun DownloaderScreen(
                         placeholder = { Text("https://youtu.be/… or song name") },
                         // There is no Paste button. The keyboard's clipboard suggestion and the box's own
                         // long-press Paste both arrive as one edit, which opens the link's preview or,
-                        // with the "Pasted or typed" preview setting off, starts the download.
-                        supportingText = { Text(LinkInput.hint(state.previewPasted)) },
+                        // with the "Pasted or typed" preview setting off, goes straight to the queue.
+                        supportingText = { Text(LinkInput.hint(state.previewPasted, state.queueLinks)) },
                         maxLines = 5,
                         // The action must not change with the text. A changed action restarts the
                         // keyboard's input session, which makes Japanese and similar keyboards commit the

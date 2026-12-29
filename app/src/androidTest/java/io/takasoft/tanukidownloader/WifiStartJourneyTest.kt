@@ -205,6 +205,45 @@ class WifiStartJourneyTest : Journey() {
         awaitPhases(listOf(Phase.Done))
     }
 
+    /**
+     * With "New links" set to "Add to queue", a shared link only waits. The entry comes on screen and says so, a
+     * second share doesn't start it, and the next Wi-Fi connection does.
+     */
+    @Test
+    fun aSharedLinkWaitsForWifiWhenTheSettingSaysSo() {
+        val id = song("Shared later")
+        launch()
+        ui.select("Audio (M4A)")
+        ui.click(context.getString(R.string.app_menu))
+        ui.click("New links: Download now")
+        ui.select("Add to queue")
+        ui.click("Done")
+        ui.waitUntilGone("Done")
+        share("https://youtu.be/$id")
+        ui.waitFor("the waiting entry on screen") {
+            val shown = ui.nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
+            Unit.takeIf { "Waiting. Tap Start, or it starts the next time Wi-Fi connects." in shown && "Start" in shown && "Shared link" in shown }
+        }
+        share("https://youtu.be/$id")
+        awaitToast(context.getString(R.string.already_queued))
+        SystemClock.sleep(3_000)
+        assertEquals(listOf(Phase.Waiting), phases())
+        assertEquals(emptySet<String>(), asked(listOf(id)))
+
+        // The setting and the waiting entry are still there after a restart.
+        finishActivities()
+        launch()
+        ui.click(context.getString(R.string.app_menu))
+        ui.findLabel("New links: Add to queue")
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.waitUntilGone("New links: Add to queue")
+        network.off()
+        network.on()
+        awaitSaved(MediaKind.AUDIO, id)
+        awaitPhases(listOf(Phase.Done))
+        assertNothingLeftBehind()
+    }
+
     /** A playlist waits as one entry, and after Wi-Fi was lost it goes on with the songs that are left. */
     @Test
     fun aWaitingPlaylistGoesOnWhereItStopped() {

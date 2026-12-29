@@ -52,12 +52,14 @@ data class UiState(
     /** In the order they were added, which is also the order they start. The screen shows newest first. */
     val downloads: List<DownloadItem> = emptyList(),
     val parallelDownloads: Int = DownloadViewModel.DEFAULT_PARALLEL,
-    /** Whether a single video shared from another app opens a preview. Off: it starts downloading at once. */
+    /** Whether a single video shared from another app opens a preview. Off: [queueLinks] says what it does. */
     val previewShared: Boolean = DownloadViewModel.DEFAULT_PREVIEW_SHARED,
-    /** Whether a single video pasted into the link box opens a preview. Off: it starts downloading at once. */
+    /** Whether a single video pasted into the link box opens a preview. Off: [queueLinks] says what it does. */
     val previewPasted: Boolean = DownloadViewModel.DEFAULT_PREVIEW_PASTED,
-    /** Whether a single video picked with "Use this link" in the app's search opens a preview. Off: it starts at once. */
+    /** Whether a single video picked with "Use this link" in the app's search opens a preview. Off: [queueLinks] says what it does. */
     val previewSearch: Boolean = DownloadViewModel.DEFAULT_PREVIEW_SEARCH,
+    /** What links do that open no preview: only wait in the queue, or start downloading at once. A tapped button does what it says. */
+    val queueLinks: Boolean = DownloadViewModel.DEFAULT_QUEUE_LINKS,
     /** Whether waiting downloads start when the phone connects to Wi-Fi. */
     val startOnWifi: Boolean = DownloadViewModel.DEFAULT_START_ON_WIFI,
     /** Where the link in the box came from. Its download keeps this, with or without a preview. */
@@ -205,6 +207,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
         previewShared = preferences.getBoolean(PREVIEW_SHARED, DEFAULT_PREVIEW_SHARED),
         previewPasted = preferences.getBoolean(PREVIEW_PASTED, DEFAULT_PREVIEW_PASTED),
         previewSearch = preferences.getBoolean(PREVIEW_SEARCH, DEFAULT_PREVIEW_SEARCH),
+        queueLinks = preferences.getBoolean(QUEUE_LINKS, DEFAULT_QUEUE_LINKS),
         startOnWifi = queue.wifi.enabled,
     ))
     val state = _state.asStateFlow()
@@ -270,21 +273,21 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
     }
 
     /**
-     * Keyboard edits. A whole link pasted at once is handled right away like the main button: a video
-     * opens its preview, or downloads when the "Pasted or typed" preview setting is off, and a playlist opens its
-     * review. Typing never does anything by itself, and neither does text the keyboard is still
+     * Keyboard edits. A whole link pasted at once is handled right away: a video opens its preview, or does what
+     * the "New links" setting says when the "Pasted or typed" preview setting is off, and so do several links. A
+     * playlist opens its review. Typing never does anything by itself, and neither does text the keyboard is still
      * [composing], such as romaji on its way to kana.
      */
     fun editUrl(text: String, composing: Boolean = false) {
         val before = _state.value.url
         setUrl(text)
-        if (!composing && LinkInput.pastedLink(before, text)) start()
+        if (!composing && LinkInput.pastedLink(before, text)) openLink(_state.value.previewPasted, wait = _state.value.queueLinks)
     }
 
     /**
      * A link picked with "Use this link" in the app's own YouTube search tab. It follows its own
-     * preview setting and otherwise behaves like a share: a video downloads at once, or opens its
-     * preview when the setting is on, and a playlist or Mix always opens its review.
+     * preview setting and otherwise behaves like a share: a video downloads or waits in the queue, or opens
+     * its preview when the setting is on, and a playlist or Mix always opens its review.
      */
     fun useLink(url: String) = openExternal(url, LinkSource.SEARCH, _state.value.previewSearch)
 
@@ -308,6 +311,11 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
     fun setPreviewSearch(enabled: Boolean) {
         preferences.edit().putBoolean(PREVIEW_SEARCH, enabled).apply()
         _state.update { it.copy(previewSearch = enabled) }
+    }
+
+    fun setQueueLinks(enabled: Boolean) {
+        preferences.edit().putBoolean(QUEUE_LINKS, enabled).apply()
+        _state.update { it.copy(queueLinks = enabled) }
     }
 
     fun setStartOnWifi(enabled: Boolean) {
@@ -344,7 +352,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
 
     /**
      * Text shared from another app, such as a browser page or the YouTube app's Share button. One
-     * video starts downloading at once, or opens its preview when the "Shared from other apps" preview setting is on. One
+     * video downloads or waits in the queue, as the "New links" setting says, or opens its preview when the
+     * "Shared from other apps" preview setting is on. One
      * playlist or Mix always opens its review, because a Mix can go on without end. Several links
      * only fill the box, so the user can check them before "Download all in order".
      */
@@ -367,7 +376,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
     }
 
     /**
-     * The main button and the keyboard's Go key, and a pasted link. One video opens its preview, or
+     * The main button and the keyboard's Go key. One video opens its preview, or
      * downloads at once when the "Pasted or typed" preview setting is off. A playlist opens its review, and several
      * links queue in order. A video whose preview is open waits for its Download button.
      */
@@ -375,13 +384,13 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
 
     /**
      * A single link from outside the link box: a share, or "Use this link" in the app's search. With
-     * [preview] off, a video downloads at once and a playlist or Mix still opens its review. With it on,
+     * [preview] off, a video goes straight to the queue and a playlist or Mix still opens its review. With it on,
      * the link goes into the box and opens its preview.
      */
     private fun openExternal(url: String, source: LinkSource, preview: Boolean) {
         val playlist = (LinkParser.parse(url) as? LinkResult.Valid)?.isPlaylist == true
         if (!playlist && !preview) {
-            downloadDirect(url, source)
+            queueDirect(url, source)
         } else {
             setUrl(url)
             _state.update { it.copy(linkSource = source) }
@@ -389,10 +398,11 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
         }
     }
 
-    private fun openLink(preview: Boolean) {
+    /** With [wait], what would start downloading is only added to the queue. */
+    private fun openLink(preview: Boolean, wait: Boolean = false) {
         val current = _state.value
         if (DownloadBatch.isBatch(current.url)) {
-            startBatch(current)
+            startBatch(current, wait)
             return
         }
         when (val link = LinkParser.parse(current.url)) {
@@ -401,7 +411,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
                 // A second paste of the same playlist must not reload a review that is already open.
                 link.isPlaylist -> if (current.playlist == null) loadPlaylist(link.url)
                 preview -> openPreview(link.url)
-                else -> downloadFromBox(link.url)
+                else -> downloadFromBox(link.url, wait = wait)
             }
         }
     }
@@ -518,22 +528,24 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
     }
 
     /**
-     * A shared or search-picked video whose preview setting is off. It is queued at once, without
-     * waiting for any details, with the saved format, quality, and folder. Overwrite and the box's custom
+     * A shared or search-picked video whose preview setting is off. It goes into the queue at once, without
+     * waiting for any details, with the saved format, quality, and folder. The "New links" setting says whether
+     * it starts there, and then a video that already waits starts too. Overwrite and the box's custom
      * title belong to whatever link is in the box, so they are never used here, and the box and any open
      * preview are left as they are.
      */
-    private fun downloadDirect(url: String, source: LinkSource) {
+    private fun queueDirect(url: String, source: LinkSource) {
         val current = _state.value
         queuedItem(current, url)?.let { queued ->
-            val event = joinQueued(queued, source)
+            val event = joinQueued(queued, source, current.queueLinks)
             _state.update { it.copy(queueEvent = event) }
             return
         }
         val options = DownloadOptions(current.kind, current.videoQuality, overwrite = false,
             relativePath = current.folders.relativePath(current.kind))
-        val id = queue.add(url, listOf(DownloadSource(url, null)), options, source)
-        _state.update { it.copy(queueEvent = QueueEvent(id, source)) }
+        val id = queue.add(url, listOf(DownloadSource(url, null)), options, source, wait = current.queueLinks)
+        val change = if (current.queueLinks) QueueChange.ADDED else QueueChange.QUEUED
+        _state.update { it.copy(queueEvent = QueueEvent(id, source, change = change)) }
     }
 
     /** The single-video item for [url]'s video that is waiting or downloading in the current format, if any. */
@@ -784,6 +796,9 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
         const val DEFAULT_PREVIEW_PASTED = true
         /** "Use this link" comes after the user watched the video's page, so it skips the preview by default. */
         const val DEFAULT_PREVIEW_SEARCH = false
+        const val QUEUE_LINKS = "queue_links"
+        /** Links started at once before this setting was there, so an update changes nothing. */
+        const val DEFAULT_QUEUE_LINKS = false
         const val START_ON_WIFI = "start_on_wifi"
         const val DEFAULT_START_ON_WIFI = true
         /** A modest default. Many parallel requests make YouTube throttling and bot checks more likely. */

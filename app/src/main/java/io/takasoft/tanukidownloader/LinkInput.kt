@@ -6,7 +6,7 @@ package io.takasoft.tanukidownloader
  * Text with a YouTube link, with or without `https://`, opens that video's preview (or a playlist's
  * review). Any other text is treated as YouTube search words. Text is read through [LinkParser.clean],
  * the same as everywhere else. A link that arrives all at once (the keyboard's clipboard suggestion,
- * or the box's long-press Paste) opens its preview right away, or starts downloading when
+ * or the box's long-press Paste) opens its preview right away, or goes straight to the queue when
  * the "Pasted or typed" preview setting is off. Typing one character at a time never does anything by itself, even
  * when the text briefly forms a valid link.
  */
@@ -30,10 +30,12 @@ internal object LinkInput {
         return new.substring(prefix, new.length - suffix).takeIf { it.isNotEmpty() }
     }
 
-    /** The line under the link box. It must stay true for the the "Pasted or typed" preview setting setting. */
-    fun hint(previewPasted: Boolean): String =
-        if (previewPasted) "Pasted links show a preview first. Nothing downloads until you tap Download."
-        else "Pasted links start downloading right away with the choices below."
+    /** The line under the link box. It must stay true for the "Pasted or typed" preview setting and for "New links". */
+    fun hint(previewPasted: Boolean, queueLinks: Boolean): String = when {
+        previewPasted -> "Pasted links show a preview first. Nothing downloads until you tap Download."
+        queueLinks -> "Pasted links are added to the queue with the choices below."
+        else -> "Pasted links start downloading right away with the choices below."
+    }
 
     /** A single Enter keystroke. The link box is multi-line, so some keyboards send Enter as a newline. */
     fun pressedEnter(old: String, new: String): Boolean = new.length == old.length + 1 && inserted(old, new) == "\n"

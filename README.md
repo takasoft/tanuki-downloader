@@ -31,7 +31,8 @@ These were made from generated test media, not real songs or videos.
   to search YouTube in your browser and bring a link back.
 - **Link previews.** See the title and thumbnail before you download. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
-  search.
+  search. Links without a preview start downloading right away. With **New links** in the menu set to
+  **Add to queue**, they wait instead, like the ones you add with the button below.
 - **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
   length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
   format, and edit each song's title, artist, and album before downloading. Songs you already have in
@@ -76,7 +77,8 @@ The app needs Android 10 or newer on a 64-bit ARM or x86 device.
 ## Waiting for Wi-Fi
 
 Downloads added with **Add to queue** start when your phone connects to Wi-Fi. They survive closing the
-app, app updates, and restarts of the phone. Download itself still starts right away, on any network.
+app, app updates, and restarts of the phone. The same goes for links that **New links** adds by itself.
+Download itself still starts right away, on any network.
 
 - **A new connection counts.** If your phone is already on Wi-Fi when you add a download, that connection
   doesn't start it. Coming back to the same Wi-Fi later does, and so does Wi-Fi after a restart of the phone.

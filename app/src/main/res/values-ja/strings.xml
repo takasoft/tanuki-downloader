@@ -70,6 +70,15 @@
     <string name="start_on_wifi_off">Wi-Fiで開始: オフ</string>
     <string name="start_on_wifi_text">キューに追加したダウンロードは、スマートフォンがWi-Fiに接続すると始まります。アプリを閉じていても始まります。Wi-Fiが切れると、再び接続するまで待機します。</string>
     <string name="start_on_wifi_note">すでに接続しているWi-Fiでは、「開始」をタップするまで待機します。テザリングなどの従量制Wi-Fiは対象外です。</string>
+    <string name="new_links">新しいリンク</string>
+    <string name="new_links_download">新しいリンク: すぐにダウンロード</string>
+    <string name="new_links_queue">新しいリンク: キューに追加</string>
+    <string name="new_links_text">プレビューを開かないリンクの動作です。共有、貼り付け、検索で選んだリンクと、一度に貼り付けた複数のリンクが対象です。</string>
+    <string name="download_now">すぐにダウンロード</string>
+    <string name="download_now_text">どのネットワークでも、すぐに始まります。</string>
+    <string name="queue_links_text">「開始」をタップするか、スマートフォンがWi-Fiに接続するまで待機します。</string>
+    <string name="queue_links_text_no_wifi">「開始」をタップするまで待機します。</string>
+    <string name="new_links_note">プレビューと再生リストには両方のボタンがあるので、そこで選べます。</string>
     <string name="done">完了</string>
     <string name="downloads_channel">Wi-Fiで始まったダウンロード</string>
     <string name="downloading">ダウンロード中</string>
