@@ -8,6 +8,9 @@
     <string name="source_shared">共有したリンク</string>
     <string name="source_pasted">貼り付けたリンク</string>
     <string name="source_search">検索から</string>
+    <string name="source_converted">動画から変換</string>
+    <string name="convert_to_audio">音声に変換</string>
+    <string name="convert_all_to_audio">すべて音声に変換</string>
     <string name="already_queued">その動画はすでにキューにあります</string>
     <plurals name="playlist_items">
         <item quantity="other">%1$d件</item>

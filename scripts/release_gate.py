@@ -10,8 +10,8 @@ another device, and `--keep-emulator` leaves a started emulator running.
 
 The app and its test APK come from one Gradle run and are signed with the standard Android debug key.
 All tests that can run together do. Then come the tests that need something in between: killing the
-app during a tag write and during a download, installing the app again as an update, and a backup and
-restore. Restoring removes the app first, so that part runs on emulators only.
+app during a tag write, a download, and a conversion, installing the app again as an update, and a
+backup and restore. Restoring removes the app first, so that part runs on emulators only.
 
 No other app on the device is installed, changed, or removed. The test APK is removed at the end.
 
@@ -407,6 +407,7 @@ class Gate:
             "together", {"notAnnotation": f"{PACKAGE}.LiveNetwork,{PACKAGE}.SeparateRun"})
         self.killed("KilledWriteTest", "killedWrite")
         self.killed("KilledDownloadTest", "killedDownload")
+        self.killed("KilledConversionTest", "killedConversion")
         self.persistence()
         if live:
             say("Real YouTube, which never fails the gate")

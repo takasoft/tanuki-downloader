@@ -8,6 +8,9 @@
     <string name="source_shared">Shared link</string>
     <string name="source_pasted">Pasted link</string>
     <string name="source_search">From search</string>
+    <string name="source_converted">From video</string>
+    <string name="convert_to_audio">Convert to audio</string>
+    <string name="convert_all_to_audio">Convert all to audio</string>
     <string name="already_queued">That video is already in the queue</string>
     <plurals name="playlist_items">
         <item quantity="one">%1$d item</item>

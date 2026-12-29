@@ -149,11 +149,11 @@ internal object RemoteThumbnails {
     }
 
     /** The bytes at [url], up to 2 MB, or null for any other answer. */
-    fun fetch(url: String): ByteArray? {
+    fun fetch(url: String, connectMs: Int = 10_000, readMs: Int = 15_000): ByteArray? {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = connectMs
+            connection.readTimeout = readMs
             connection.setRequestProperty("User-Agent", Http.USER_AGENT)
             if (connection.responseCode !in 200..299) return null
             if (connection.contentLengthLong > MAX_BYTES) return null

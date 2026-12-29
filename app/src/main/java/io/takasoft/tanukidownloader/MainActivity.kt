@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
                                 onPlaylistDismiss = vm::dismissPlaylist,
                                 onPlaylistDownload = vm::downloadPlaylistSelection,
                                 onRetryDownload = vm::retry,
+                                onConvert = vm::convertToAudio,
                                 onDownloadPreview = vm::downloadPreview,
                                 onDismissLinkPreview = vm::dismissLinkPreview,
                                 errorReport = vm::errorReport,
@@ -366,6 +367,7 @@ internal fun DownloaderScreen(
     onPlaylistDismiss: () -> Unit,
     onPlaylistDownload: () -> Unit,
     onRetryDownload: (String) -> Unit = {},
+    onConvert: (String) -> Unit = {},
     onDownloadPreview: () -> Unit = {},
     onDismissLinkPreview: () -> Unit = {},
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
@@ -531,7 +533,7 @@ internal fun DownloaderScreen(
             // Newest first on screen. The queue itself still starts jobs in the order they were added.
             items(state.downloads.asReversed(), key = { it.id }) { item ->
                 DownloadEntry(item, onCancel = { onCancelDownload(item.id) }, onRemove = { onRemoveDownload(item.id) },
-                    onRetry = { onRetryDownload(item.id) }, onPlay, onShare, errorReport)
+                    onRetry = { onRetryDownload(item.id) }, onConvert = { onConvert(item.id) }, onPlay, onShare, errorReport)
             }
         }
     }

@@ -36,7 +36,7 @@ object YtDlpOptions {
     }
 
     private val audioTagOptions = listOf(
-        """title:(?i)^(?P<guessed_artist>\S.*?)[ \t]+[-\u2013\u2014][ \t]+(?P<guessed_track>\S.*?)(?:\s+[\[(](?:official (?:music )?video|official audio|lyric video)[\])])?\s*$""",
+        "title:" + SongNames.pattern(artist = "?P<guessed_artist>", title = "?P<guessed_track>"),
         """%(channel,uploader|)s:^(?P<topic_artist>\S.*?)\s+-\s+Topic\s*$""",
         // Fill a tag only if the corresponding structured metadata is missing.
         "%(track|)s\t%(guessed_track|)s:^\\t(?P<meta_title>.+)$",

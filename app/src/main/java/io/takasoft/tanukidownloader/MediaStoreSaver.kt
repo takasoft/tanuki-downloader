@@ -138,6 +138,28 @@ class MediaStoreSaver(private val context: Context) {
         return query(kind, null, uri).singleOrNull()
     }
 
+    /** The file behind [uri], or null when it is gone. Apps may only open their own files by path from Android 11 on. */
+    internal fun path(uri: Uri): File? = context.contentResolver.query(uri, arrayOf(MediaColumns.DATA), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0)?.let(::File) else null }
+
+    /**
+     * Deletes files that were still being saved when the app was killed. Android hides them from other
+     * apps, but keeps them for a week. Only those added [before] this time, in seconds since 1970, are
+     * deleted, so a save that starts in the meantime is safe.
+     */
+    fun removeUnfinished(before: Long) {
+        val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        // Newer Android versions have a query argument for this, but Android 10 only knows this way.
+        @Suppress("DEPRECATION") val all = MediaStore.setIncludePending(files)
+        val unfinished = context.contentResolver.query(all, arrayOf(MediaColumns._ID),
+            "${MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaColumns.IS_PENDING} = 1 AND ${MediaColumns.DATE_ADDED} < ?",
+            arrayOf(context.packageName, before.toString()), null)?.use {
+            buildList { while (it.moveToNext()) add(ContentUris.withAppendedId(files, it.getLong(0))) }
+        }.orEmpty()
+        unfinished.forEach { context.contentResolver.delete(it, null, null) }
+        if (unfinished.isNotEmpty()) Log.i(TAG, "removed ${unfinished.size} unfinished files")
+    }
+
     /**
      * Finds files the download history remembers, with one query per kind. A file is matched by its
      * URI and name, then by folder and name, then by name alone, because a restore on another phone

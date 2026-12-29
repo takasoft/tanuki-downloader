@@ -36,12 +36,18 @@ These were made from generated test media, not real songs or videos.
 - **Video or audio.** Video is saved as MP4 at Auto, 480p, 720p, or 1080p. Audio is saved as
   M4A, with the thumbnail embedded as cover art. If the cover art can't be fetched, the
   download still finishes without it.
+- **Convert to audio.** A finished video can also be saved as an M4A song in your music folder. The
+  video stays as it is, and nothing is downloaded again, so this works offline too. AAC sound is
+  copied without any loss, and other sound is converted to AAC. The song gets the video's title,
+  artist, album, and playlists, and its thumbnail as cover art, or a picture from the video without
+  a connection. A song that is already saved is kept, unless **Overwrite existing files** is on. A
+  playlist entry converts all its videos.
 - **Tags.** Title, artist, and album are filled in from the source when possible, and you can
   change them before downloading. Items from a playlist also record the playlist name (see
   [Playlist tags](#playlist-tags)).
 - **Download queue.** Up to four downloads run at the same time (three by default), and new
   ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
-  length, file size, format, and where its link came from: shared, pasted, or picked in search.
+  length, file size, format, and where it came from: a shared or pasted link, search, or a video.
   Tap an entry for the file name, folder, and link.
 - **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
   in another app. With several players installed, Android asks which one to use and can remember

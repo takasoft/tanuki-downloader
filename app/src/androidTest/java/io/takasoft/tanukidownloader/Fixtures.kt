@@ -29,7 +29,7 @@ object Fixtures {
     fun ffmpeg(context: Context, work: File, vararg args: String) {
         work.mkdirs()
         val log = File(work, "ffmpeg-fixture.log")
-        val process = TagWriter.bundledFfmpeg(context, work, listOf("-nostdin", "-y", "-loglevel", "error") + args)
+        val process = BundledFfmpeg.command(context, work, listOf("-nostdin", "-y", "-loglevel", "error") + args)
             .redirectErrorStream(true).redirectOutput(log).start()
         try {
             assertTrue("FFmpeg timed out", process.waitFor(90, TimeUnit.SECONDS))

@@ -45,8 +45,22 @@ internal object YtDlpRuntime {
             }
         }
 
+    @Volatile private var ffmpegReady = false
+
     /** Prepares the bundled FFmpeg. Call inside [use] so an update cannot run at the same time. */
-    fun initFfmpeg(context: Context) = synchronized(initLock) { FFmpeg.getInstance().init(context) }
+    fun initFfmpeg(context: Context) = synchronized(initLock) {
+        FFmpeg.getInstance().init(context)
+        ffmpegReady = true
+    }
+
+    /**
+     * Prepares FFmpeg for work that doesn't use yt-dlp, such as a conversion. Updates replace only
+     * yt-dlp's own file, so once this returns, FFmpeg can run without [use]. That way a long
+     * conversion never holds up an update, or the downloads that would wait behind one.
+     */
+    suspend fun prepareFfmpeg(context: Context) {
+        if (!ffmpegReady) use(context) { initFfmpeg(context) }
+    }
 
     /** The last installed yt-dlp update, or null while the bundled copy is in use. */
     fun updatedVersion(context: Context): String? = try {

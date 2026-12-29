@@ -24,6 +24,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs
   them, including adding a playlist line to a file that is already saved. `SavedFileRewriter.kt`
   writes that file so a kill or power loss can be undone on the next start.
+- `AudioConverter.kt` makes a song from a saved video. `BundledFfmpeg.kt` runs FFmpeg and FFprobe for
+  it and for the tag steps, and stops them.
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
 - `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
 - `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, and

@@ -317,7 +317,7 @@ class LinkPreviewDeviceTest {
     fun eachPreviewSettingOnlyChangesItsOwnPath() = runBlocking<Unit> {
         val vm = newViewModel()
         instrumentation.runOnMainSync { vm.setKind(MediaKind.AUDIO) }
-        val sources = LinkSource.entries
+        val sources = LinkSource.entries - LinkSource.CONVERTED
         for (changed in sources) for (value in listOf(true, false)) {
             val wanted = sources.associateWith { if (it == changed) value else !value }
             instrumentation.runOnMainSync {
@@ -338,6 +338,7 @@ class LinkPreviewDeviceTest {
                         LinkSource.SHARED -> vm.receiveShared(link)
                         LinkSource.PASTED -> vm.editUrl(link)
                         LinkSource.SEARCH -> vm.useLink(link)
+                        LinkSource.CONVERTED -> error("Not a link")
                     }
                 }
                 val state = vm.state.value
@@ -372,7 +373,7 @@ class LinkPreviewDeviceTest {
             vm.setKind(MediaKind.AUDIO)
             vm.setPreviewShared(true); vm.setPreviewPasted(true); vm.setPreviewSearch(true)
         }
-        for (source in LinkSource.entries) {
+        for (source in LinkSource.entries - LinkSource.CONVERTED) {
             val id = Fixtures.videoId()
             server.previewPages(id, "Known title $id", "Known channel")
             val link = "https://www.youtube.com/watch?v=$id"
@@ -381,6 +382,7 @@ class LinkPreviewDeviceTest {
                     LinkSource.SHARED -> vm.receiveShared(link)
                     LinkSource.PASTED -> vm.editUrl(link)
                     LinkSource.SEARCH -> vm.useLink(link)
+                    LinkSource.CONVERTED -> error("Not a link")
                 }
                 // An added space still points to the same video.
                 vm.editUrl("$link ")

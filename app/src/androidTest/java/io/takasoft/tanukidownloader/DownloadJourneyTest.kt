@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.media.MediaMetadataRetriever
-import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,14 +15,12 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -422,61 +419,7 @@ class DownloadJourneyTest : Journey() {
 
     private fun top(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen).top
 
-    // ---- players
-
-    /**
-     * Answers Android's own question about which app to use. The first time it lists every player. Later
-     * the one used last is already chosen in the title, and only the others are listed.
-     */
-    private fun pickPlayer(label: String, button: String) {
-        fun listed(name: String) = ui.nodes().firstOrNull { it.text?.toString() == name }
-        ui.waitFor("Android to ask which player to use") {
-            Unit.takeIf { ui.exists("Just once") && ui.exists("Always") && PLAYERS.any { listed(it) != null } }
-        }
-        listed(label)?.let { node ->
-            val entry = generateSequence(node) { it.parent }.first { it.isClickable }
-            assertTrue("Could not choose $label", entry.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        }
-        ui.click(button)
-    }
-
-    /** Checks what the stand-in player reported about [saved], then goes back to the app. */
-    private fun checkHandedOver(saved: MediaStoreSaver.Saved, action: String, player: String) {
-        val text = ui.waitFor("the player's report") {
-            ui.nodes().firstNotNullOfOrNull { node ->
-                node.text?.toString()?.takeIf { it.startsWith("stand-in=") && it.endsWith("\nend") }
-            }
-        }
-        val facts = text.lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
-        assertNull(text, facts["failed"])
-        assertEquals(text, player, facts["stand-in"])
-        assertNotEquals("the player must be another app", Process.myUid().toString(), facts["uid"])
-        assertEquals(text, action, facts["action"])
-        assertEquals(text, if (saved.kind == MediaKind.AUDIO) "audio/mp4" else "video/mp4", facts["type"])
-        assertEquals(text, facts["type"], facts["resolved"])
-        assertEquals(text, saved.displayName, facts["name"])
-        val bytes = copyOf(saved).readBytes()
-        val half = bytes.size / 2
-        assertEquals(text, bytes.size.toString(), facts["size"])
-        assertEquals(text, sha256(bytes.copyOfRange(half, bytes.size)), facts["second half"])
-        assertEquals(text, sha256(bytes.copyOfRange(0, half)), facts["first half"])
-        assertTrue(text, (facts["duration"]?.toLongOrNull() ?: 0) > 1_000)
-        assertEquals(text, "no", facts["writable"])
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        ui.findLabel(context.getString(R.string.app_menu))
-    }
-
-    /** Makes Android forget an "Always" answer for the stand-in players. No other app's choice is changed. */
-    private fun forgetPlayers() {
-        shell("pm clear-package-preferred-activities ${instrumentation.context.packageName}")
-    }
-
     // ---- files
-
-    private fun copyOf(saved: MediaStoreSaver.Saved): File =
-        File(work, "copy.${saved.displayName.substringAfterLast('.')}").apply {
-            context.contentResolver.openInputStream(saved.uri)!!.use { input -> outputStream().use { input.copyTo(it) } }
-        }
 
     private fun durationOf(saved: MediaStoreSaver.Saved): Long = MediaMetadataRetriever().run {
         try {
@@ -487,13 +430,7 @@ class DownloadJourneyTest : Journey() {
         }
     }
 
-    private fun sha256(bytes: ByteArray) =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
     private companion object {
         const val REPORT = "Tanuki Downloader error report"
-        val PLAYERS = listOf("Test player A", "Test player B")
-        const val FIRST_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer"
-        const val SECOND_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer\$Second"
     }
 }

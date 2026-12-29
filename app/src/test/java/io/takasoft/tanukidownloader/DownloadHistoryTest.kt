@@ -34,7 +34,7 @@ class DownloadHistoryTest {
     @Test fun recordsSurviveARoundTrip() {
         val detailed = failed.copy(id = "details", source = LinkSource.SEARCH, pageTitle = "Page title", channel = "Channel",
             durationMs = 225_000, sizeBytes = 48_000_000, file = done.file!!.copy(durationMs = 224_870, sizeBytes = 5_200_000))
-        val records = listOf(done, detailed, failed.copy(id = "step", errorStep = FailedStep.CONVERT))
+        val records = listOf(done, detailed, failed.copy(id = "step", errorStep = FailedStep.CONVERT, source = LinkSource.CONVERTED))
         assertEquals(records, DownloadHistory.decode(DownloadHistory.encode(records)))
         val json = JSONObject(DownloadHistory.encode(records))
         assertEquals(DownloadHistory.VERSION, json.getInt("version"))

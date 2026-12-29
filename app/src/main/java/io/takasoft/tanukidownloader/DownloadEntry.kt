@@ -67,6 +67,7 @@ internal fun DownloadEntry(
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onRetry: () -> Unit,
+    onConvert: () -> Unit,
     onPlay: (MediaStoreSaver.Saved) -> Unit,
     onShare: (MediaStoreSaver.Saved) -> Unit,
     errorReport: ErrorReporter,
@@ -133,7 +134,9 @@ internal fun DownloadEntry(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // Buttons grow with the font size, and would touch each other without this.
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (item.phase == Phase.Queued) {
                         OutlinedButton(onClick = onRemove) { Text("Remove") }
                     } else if (item.canCancel) {
@@ -142,6 +145,11 @@ internal fun DownloadEntry(
                     if (saved != null && !item.fileMissing) {
                         Button(onClick = { onPlay(saved) }) { Text(stringResource(R.string.play)) }
                         OutlinedButton(onClick = { onShare(saved) }) { Text("Share") }
+                    }
+                    if (item.canConvert) {
+                        OutlinedButton(onClick = onConvert) {
+                            Text(stringResource(if (item.itemCount > 1) R.string.convert_all_to_audio else R.string.convert_to_audio))
+                        }
                     }
                     if (item.finished) {
                         if (item.canRetry) OutlinedButton(onClick = onRetry) { Text("Retry") }
@@ -162,6 +170,7 @@ private fun sourceName(source: LinkSource) = stringResource(when (source) {
     LinkSource.SHARED -> R.string.source_shared
     LinkSource.PASTED -> R.string.source_pasted
     LinkSource.SEARCH -> R.string.source_search
+    LinkSource.CONVERTED -> R.string.source_converted
 })
 
 /**
