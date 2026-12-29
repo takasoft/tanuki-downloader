@@ -23,6 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.CountDownLatch
 
 /** The playlist page: what it lists, picking songs on it, and the files and tags that come out. */
 @RunWith(AndroidJUnit4::class)
@@ -30,7 +32,7 @@ class PlaylistPageJourneyTest : Journey() {
     /**
      * A playlist with a song that is already saved and a private video. The page says so, the user edits
      * one song's tags and unchecks another, and only the picked ones are saved, each with its place in the
-     * original playlist. The saved song stays as it was.
+     * original playlist. The saved song isn't downloaded again and gets the playlist's name too.
      */
     @Test
     fun pickedSongsAreSavedWithTheirOriginalPositions() {
@@ -60,6 +62,10 @@ class PlaylistPageJourneyTest : Journey() {
         assertEquals(listOf(true, false, true, false, true), names.indices.map { row(it + 1).isChecked })
         assertFalse("a private video can't be chosen", row(4).isEnabled)
         assertFalse(ui.exists("Edit tags for [Private video]"))
+        ui.findLabel("You already have the saved songs, so they aren't downloaded again. They only get this playlist's name.")
+        assertFalse("checking a saved song would do nothing", row(2).isEnabled)
+        assertFalse(ui.exists("Edit tags for ${names[1]}"))
+        assertFalse(ui.exists("New only"))
         ui.findLabel("Page Artist · 30:00")
 
         // The song isn't saved as a video, so there it is new again. The song unchecked by hand stays so.
@@ -84,12 +90,167 @@ class PlaylistPageJourneyTest : Journey() {
 
         val saved = listOf(0, 4).map { awaitSaved(MediaKind.AUDIO, ids[it]) }
         ui.findLabel("Saved 2 of 2.", timeoutMs = 60_000)
+        ui.findLabel("1 song that you already had now has the playlist's name.")
         assertEquals(listOf("Page Mix: 100% $tag #1", "Page Mix: 100% $tag #5"), saved.map(::groupingOf))
         assertEquals(listOf("Page Artist", "Edited Artist $tag"), saved.map { it.artist })
         assertTrue("the unchecked song isn't downloaded", store.findSaved(MediaKind.AUDIO, ids[2]).isEmpty())
-        val untouched = store.findSaved(MediaKind.AUDIO, ids[1]).single()
-        assertEquals(before.uri, untouched.uri)
-        assertNull(groupingOf(untouched))
+        val kept = store.findSaved(MediaKind.AUDIO, ids[1]).single()
+        assertEquals(before.uri, kept.uri)
+        assertEquals("Page Mix: 100% $tag #2", groupingOf(kept))
+        assertEquals(names[1], kept.title)
+        assertEquals("nothing is downloaded for it", 0, requests(ids[1]))
+        assertNothingLeftBehind()
+    }
+
+    /**
+     * With every song saved, the button only adds the playlist's name. It works without the internet, waits for
+     * nothing, and claims no download. The songs keep the playlists they had, and the entry is still there after
+     * a restart.
+     */
+    @Test
+    fun aPlaylistOfSavedSongsOnlyAddsItsName() {
+        val tag = Fixtures.tag()
+        val songs = List(3) { savedSong("Kept ${it + 1} $tag") }
+        fun open(name: String, order: List<String>) {
+            TestHooks.playlistJson = { _, _ ->
+                listing(name, order.map { id -> JSONObject().put("id", id).put("title", "Kept $id") })
+            }
+            ui.pasteLink("https://www.youtube.com/playlist?list=PL${name.filter(Char::isLetterOrDigit)}")
+            ui.findLabel("3 already downloaded", timeoutMs = 30_000)
+            ui.findLabel("0 selected")
+        }
+        launch()
+        ui.select("Audio (M4A)")
+        open("First $tag", songs)
+        assertFalse("there is nothing to wait for", button("Add to queue").isEnabled)
+        assertFalse(button("Select all").isEnabled)
+        ui.click("Add playlist name")
+        ui.findLabel("3 songs that you already had now have the playlist's name.", timeoutMs = 60_000)
+        open("Second $tag", songs.reversed())
+        ui.click("Add playlist name")
+        ui.waitFor("both playlists in every song", timeoutMs = 60_000) {
+            Unit.takeIf {
+                songs.map { groupingOf(store.findSaved(MediaKind.AUDIO, it).single()) } ==
+                    List(3) { "First $tag #${it + 1}\nSecond $tag #${3 - it}" }
+            }
+        }
+        awaitFinished()
+        assertEquals(listOf(0, 0, 0), songs.map(::requests))
+        assertNothingLeftBehind()
+
+        finishActivities()
+        launch()
+        ui.scrollTo("Second $tag")
+        ui.scrollTo("First $tag")
+        assertFalse(ui.nodes().any { it.text?.startsWith("Saved ") == true || it.text?.contains("items") == true })
+        val entries = history()
+        assertEquals(listOf(Phase.Done, Phase.Done), entries.map { it.phase })
+        assertEquals(listOf(3, 3), entries.map { it.namedCount })
+    }
+
+    /**
+     * Two playlists share a song, and the second is downloaded while the first still loads that song. It is
+     * downloaded once and has both names in the end.
+     */
+    @Test
+    fun aSongThatTwoPlaylistsShareIsDownloadedOnceAndGetsBothNames() {
+        val tag = Fixtures.tag()
+        val release = CountDownLatch(1)
+        val shared = song("Shared $tag", release)
+        val own = List(2) { song("Own $it $tag") }
+        launch()
+        ui.select("Audio (M4A)")
+        try {
+            for ((index, name) in listOf("Left $tag", "Right $tag").withIndex()) {
+                TestHooks.playlistJson = { _, _ ->
+                    listing(name, listOf(own[index], shared).map { JSONObject().put("id", it).put("title", "Song $it") })
+                }
+                ui.pasteLink("https://www.youtube.com/playlist?list=PL$index$tag")
+                ui.findLabel("2 selected", timeoutMs = 30_000)
+                ui.click("Download 2")
+                ui.waitFor("the shared song to load", timeoutMs = 90_000) { Unit.takeIf { requests(shared) == 1 } }
+            }
+            awaitSaved(MediaKind.AUDIO, own[1])
+        } finally {
+            release.countDown()
+        }
+        val file = awaitSaved(MediaKind.AUDIO, shared)
+        awaitFinished()
+        assertEquals("Left $tag #2\nRight $tag #2", groupingOf(file))
+        assertEquals(1, requests(shared))
+        assertEquals(listOf("Saved 2 of 2.", "Saved 1 of 2. Skipped 1 already saved or downloading."), history().map { it.status })
+        assertNothingLeftBehind()
+    }
+
+    /**
+     * With overwrite on, a saved song can be checked and is downloaded again. It keeps the playlist it had. The
+     * other saved song only gets the name.
+     */
+    @Test
+    fun withOverwriteOnlyCheckedSavedSongsAreDownloadedAgain() {
+        val tag = Fixtures.tag()
+        val ids = List(2) { savedSong("Again ${it + 1} $tag", playlist = "Older $tag") }
+        for (id in ids) server.watchPage(id, "Again Artist - New $id", Fixtures.song(context, work, "new-$id", seconds = 6))
+        val before = ids.map { store.findSaved(MediaKind.AUDIO, it).single() }
+        TestHooks.playlistJson = { _, _ -> listing("Newer $tag", ids.map { JSONObject().put("id", it).put("title", "Again $it") }) }
+        launch()
+        ui.select("Audio (M4A)")
+        // The box keeps its link when the page is closed, and overwrite belongs to it.
+        ui.pasteLink("https://www.youtube.com/playlist?list=PLagain$tag")
+        ui.findLabel("0 selected", timeoutMs = 30_000)
+        ui.click("Back")
+        ui.clickAfterScrolling("Overwrite existing files")
+        ui.click("Review playlist")
+        ui.findLabel("Overwrite is on, so saved songs that you check are downloaded again. The others only get this playlist's name.", timeoutMs = 30_000)
+        click(row(1))
+        ui.findLabel("1 selected")
+        ui.click("New only")
+        ui.findLabel("0 selected")
+        click(row(1))
+        ui.click("Download 1")
+        ui.findLabel("1 song that you already had now has the playlist's name.", timeoutMs = 90_000)
+        awaitFinished()
+        val after = ids.map { store.findSaved(MediaKind.AUDIO, it).single() }
+        assertEquals("New ${ids[0]}", after[0].title)
+        assertEquals("the other file stays", before[1].uri, after[1].uri)
+        assertEquals(List(2) { "Older $tag #7\nNewer $tag #${it + 1}" }, after.map(::groupingOf))
+        assertEquals(listOf(1, 0), ids.map(::requests))
+        assertNothingLeftBehind()
+    }
+
+    /**
+     * "Add to queue" changes nothing yet, not even the saved songs' names. They come with the start. A saved song
+     * that is gone by then is only counted.
+     */
+    @Test
+    fun aWaitingPlaylistNamesTheSavedSongsWhenItStarts() {
+        val tag = Fixtures.tag()
+        val new = song("New $tag")
+        val saved = List(2) { savedSong("Here ${it + 1} $tag") }
+        TestHooks.playlistJson = { _, _ ->
+            listing("Later $tag", (saved + new).map { JSONObject().put("id", it).put("title", "Later $it") })
+        }
+        launch()
+        ui.select("Audio (M4A)")
+        ui.pasteLink("https://www.youtube.com/playlist?list=PLlater$tag")
+        ui.findLabel("1 selected", timeoutMs = 30_000)
+        ui.click("Add to queue")
+        ui.scrollTo("Start")
+        SystemClock.sleep(3_000)
+        assertEquals(listOf(null, null), saved.map { groupingOf(store.findSaved(MediaKind.AUDIO, it).single()) })
+        context.contentResolver.delete(store.findSaved(MediaKind.AUDIO, saved[1]).single().uri, null, null)
+
+        // What is still to do is kept with the entry when the app stops.
+        finishActivities()
+        launch()
+        ui.clickAfterScrolling("Start")
+        val file = awaitSaved(MediaKind.AUDIO, new)
+        awaitFinished()
+        assertEquals("Later $tag #3", groupingOf(file))
+        assertEquals("Later $tag #1", groupingOf(store.findSaved(MediaKind.AUDIO, saved[0]).single()))
+        ui.scrollTo("1 song that you already had now has the playlist's name.")
+        ui.scrollTo("1 saved song could not get the playlist's name.")
+        assertEquals(listOf(0, 1), listOf(saved[0], new).map(::requests))
         assertNothingLeftBehind()
     }
 
@@ -150,7 +311,7 @@ class PlaylistPageJourneyTest : Journey() {
         ui.click("Stay")
         ui.waitUntilGone("Leave this playlist?")
         ui.findLabel("299 selected")
-        ui.click("New only")
+        ui.click("Select all")
         ui.findLabel("300 selected")
         // Nothing would be lost now, so Back leaves at once.
         back()
@@ -236,6 +397,42 @@ class PlaylistPageJourneyTest : Journey() {
             assertNull(open(stores[2], stop(stores[1], again)).state.value.playlist)
         } finally {
             instrumentation.runOnMainSync { stores.forEach { it.clear() } }
+        }
+    }
+
+    // ---- songs
+
+    /** Serves a song and returns its video ID. With [release], the file stops halfway until that opens. */
+    private fun song(title: String, release: CountDownLatch? = null): String {
+        val id = Fixtures.videoId()
+        val file = Fixtures.song(context, work, "song-$id", seconds = 3)
+        server.watchPage(id, "Page Artist - $title", file)
+        if (release != null) server.serve("/media/$id.m4a", FixtureServer.Response.held(file, "audio/mp4", release))
+        created += MediaKind.AUDIO to id
+        return id
+    }
+
+    /** Saves a song as if this app had downloaded it, with [playlist] as its seventh song, and returns its video ID. */
+    private fun savedSong(title: String, playlist: String? = null): String {
+        val id = Fixtures.videoId()
+        created += MediaKind.AUDIO to id
+        val file = Fixtures.song(context, work, "$title [$id]", seconds = 3, title = title)
+        if (playlist != null) assertTrue(TagWriter(context).tagDownload(file, TagEdits(grouping = "$playlist #7"), null, work))
+        store.save(file, MediaKind.AUDIO)
+        return id
+    }
+
+    private fun requests(id: String) = server.requests().count { it.method == "GET" && it.path == "/media/$id.m4a" }
+
+    private fun history() = DownloadHistory.decode(File(context.filesDir, DownloadHistory.FILE_NAME).readText())
+
+    private fun awaitFinished() = ui.waitFor("every entry to finish", timeoutMs = 90_000) {
+        Unit.takeIf { history().all { it.finishedAt != null } }
+    }
+
+    private fun button(label: String): AccessibilityNodeInfo = ui.waitFor("the button $label") {
+        ui.nodes().firstOrNull { it.text?.toString() == label }?.let { node ->
+            generateSequence(node) { it.parent }.firstOrNull { it.isClickable || !it.isEnabled }
         }
     }
 

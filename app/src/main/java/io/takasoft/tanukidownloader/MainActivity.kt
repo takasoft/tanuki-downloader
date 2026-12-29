@@ -153,7 +153,6 @@ class MainActivity : ComponentActivity() {
                             playlist = playlist,
                             kind = state.kind,
                             quality = state.videoQuality,
-                            overwrite = state.overwrite,
                             liveQuery = { vm.state.value.playlist?.query.orEmpty() },
                             onQuery = vm::setPlaylistQuery,
                             onToggle = vm::togglePlaylistEntry,

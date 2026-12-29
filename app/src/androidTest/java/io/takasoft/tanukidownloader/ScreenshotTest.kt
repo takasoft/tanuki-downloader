@@ -51,6 +51,7 @@ class ScreenshotTest {
         // Listed on the playlist page only: two songs that are already saved, a private video, and two more.
         val listed = List(5) { Fixtures.videoId() }
         val added = Fixtures.videoId()
+        val later = Fixtures.videoId()
         val created = (ids + shared + listed + added).map { MediaKind.AUDIO to it } + (MediaKind.VIDEO to searched)
         try {
             work.mkdirs()
@@ -166,13 +167,43 @@ class ScreenshotTest {
             ui.pasteLink("https://music.youtube.com/watch?v=$added")
             ui.findText(Regex("^3:15"), timeoutMs = 150_000)
             ui.clickAfterScrolling("Add to queue")
-            ui.scrollTo("Start")
-            ui.nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            ui.findLabel("Start")
+            open(Intent(MainActivity.SHOW_QUEUE))
             capture("8-waiting")
             ui.click(context.getString(R.string.app_menu))
             ui.click(context.getString(R.string.start_on_wifi_on))
             SystemClock.sleep(500)
             capture("9-start-on-wifi")
+            ui.click("Done")
+            ui.waitUntilGone("Done")
+
+            // A shared link that only waits, as "New links" can be set.
+            ui.click(context.getString(R.string.app_menu))
+            ui.click(context.getString(R.string.new_links_download))
+            ui.select("Add to queue")
+            capture("10-new-links")
+            ui.click("Done")
+            ui.waitUntilGone("Done")
+            server.previewPages(later, "Test Band - Later Tone", "Test Band", picture(2))
+            open(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$later"))
+            ui.findText(Regex(later))
+            capture("11-shared-waiting")
+
+            // A playlist whose songs are all saved already.
+            TestHooks.playlistJson = { _, _ ->
+                JSONObject().put("_type", "playlist").put("id", "PLevening").put("title", "Evening Playlist").put("channel", "Sample Channel")
+                    .put("entries", JSONArray(ids.reversed().mapIndexed { index, id ->
+                        JSONObject().put("_type", "url").put("id", id).put("title", titles[2 - index]).put("duration", 230 - index * 25)
+                            .put("channel", if (index == 0) "Test Band - Topic" else "Sample Artist")
+                    })).toString()
+            }
+            ui.waitFor("the top of the list") {
+                val list = ui.nodes().firstOrNull { it.isScrollable }
+                Unit.takeIf { list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true }
+            }
+            ui.pasteLink("https://music.youtube.com/playlist?list=PLevening")
+            ui.findLabel("Add playlist name", timeoutMs = 30_000)
+            capture("12-playlist-name")
         } finally {
             instrumentation.runOnMainSync {
                 ActivityLifecycleMonitorRegistry.getInstance()

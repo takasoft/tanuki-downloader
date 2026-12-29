@@ -30,8 +30,8 @@
     <string name="length_hours">%1$d時間%2$d分</string>
     <string name="playlist_saved">%1$d曲はダウンロード済み</string>
     <string name="playlist_unavailable">%1$d曲は利用不可</string>
-    <string name="playlist_saved_note">保存済みの曲は、最初は選択されていません。選択すると、この再生リストの名前がタグに追加されるだけです。</string>
-    <string name="playlist_overwrite_note">上書きがオンなので、選択した保存済みの曲はもう一度ダウンロードされます。</string>
+    <string name="playlist_saved_note">保存済みの曲はもう一度ダウンロードされません。この再生リストの名前だけが追加されます。</string>
+    <string name="playlist_overwrite_note">上書きがオンなので、選択した保存済みの曲はもう一度ダウンロードされます。ほかの保存済みの曲には、この再生リストの名前だけが追加されます。</string>
     <string name="playlist_mix_note">このミックスは終わりなく続くため、最初の%1$d曲だけを表示しています。</string>
     <string name="playlist_search">曲を検索</string>
     <string name="clear_search">検索をクリア</string>
@@ -52,6 +52,13 @@
     <string name="playlist_selected_hidden">%1$d曲を選択中 (%2$d曲は非表示)</string>
     <string name="playlist_download">ダウンロード</string>
     <string name="playlist_download_count">%1$d曲をダウンロード</string>
+    <string name="playlist_add_name">再生リスト名を追加</string>
+    <plurals name="playlist_named">
+        <item quantity="other">保存済みの%1$d曲に再生リストの名前が入りました。</item>
+    </plurals>
+    <plurals name="playlist_unnamed">
+        <item quantity="other">保存済みの%1$d曲には再生リストの名前を追加できませんでした。</item>
+    </plurals>
     <string name="leave_playlist">この再生リストを閉じますか？</string>
     <string name="leave_playlist_text">ここでの選択とタグの編集は失われます。</string>
     <string name="leave">閉じる</string>

@@ -29,9 +29,10 @@ data class PlaylistEntry(
 /**
  * The playlist page's content and what the user has done with it.
  *
- * Every item that isn't saved yet starts checked. [choices] holds only what the user checked or
- * unchecked, so another format, or a download that finishes meanwhile, updates the rest and leaves
- * those alone.
+ * Checked items are the ones that download. Every item that isn't saved yet starts checked. [choices] holds
+ * only what the user checked or unchecked, so another format, or a download that finishes meanwhile, updates
+ * the rest and leaves those alone. A saved item can only be checked with [overwrite] on, because nothing would
+ * be downloaded otherwise. The saved items that don't download get the playlist's name, see [namedIndexed].
  */
 data class PlaylistSelection(
     val entries: List<PlaylistEntry>,
@@ -49,18 +50,33 @@ data class PlaylistSelection(
     val channel: String? = null,
     /** The search text. It only filters what is shown and never changes what is checked. */
     val query: String = "",
+    /** Whether saved items may be downloaded again. It is the main screen's choice, so it is kept there. */
+    val overwrite: Boolean = false,
 ) {
     fun isSaved(index: Int, kind: MediaKind): Boolean = entries[index].videoId in savedIds[kind].orEmpty()
 
+    /** Whether the item can be checked. */
+    fun canDownload(index: Int, kind: MediaKind): Boolean = entries[index].url != null && (overwrite || !isSaved(index, kind))
+
     fun selected(kind: MediaKind): Set<Int> = entries.indices.filterTo(LinkedHashSet()) { index ->
-        entries[index].url != null && (choices[index] ?: !isSaved(index, kind))
+        canDownload(index, kind) && (choices[index] ?: !isSaved(index, kind))
     }
 
     /** Selected entries with their index in the whole playlist, which gives each one its position. */
     fun selectedIndexed(kind: MediaKind): List<Pair<Int, PlaylistEntry>> = selected(kind).map { it to entries[it] }
 
+    /** The playlist's name as it goes into a file's tags, or null when it has none. */
+    val tagName: String? get() = title?.let(PlaylistGrouping::cleanName)?.ifEmpty { null }
+
+    /** Saved entries that don't download, with their index. They only get the playlist's name. */
+    fun namedIndexed(kind: MediaKind): List<Pair<Int, PlaylistEntry>> {
+        if (tagName == null) return emptyList()
+        val selected = selected(kind)
+        return entries.indices.filter { isSaved(it, kind) && it !in selected }.map { it to entries[it] }
+    }
+
     fun toggle(index: Int, kind: MediaKind): PlaylistSelection {
-        if (entries.getOrNull(index)?.url == null) return this
+        if (index !in entries.indices || !canDownload(index, kind)) return this
         return copy(choices = choices + (index to (index !in selected(kind))))
     }
 
@@ -76,15 +92,16 @@ data class PlaylistSelection(
         }
     }
 
-    private fun shownAvailable() = shown().filter { entries[it].url != null }
+    /** The shown items that can be checked. */
+    fun shownAvailable(kind: MediaKind) = shown().filter { canDownload(it, kind) }
 
     fun allShownSelected(kind: MediaKind): Boolean =
-        shownAvailable().let { shown -> shown.isNotEmpty() && selected(kind).containsAll(shown) }
+        shownAvailable(kind).let { shown -> shown.isNotEmpty() && selected(kind).containsAll(shown) }
 
     /** Checks every shown item, or unchecks them when all are checked. Items hidden by a search keep their state. */
     fun toggleShown(kind: MediaKind): PlaylistSelection {
         val check = !allShownSelected(kind)
-        return copy(choices = choices + shownAvailable().associateWith { check })
+        return copy(choices = choices + shownAvailable(kind).associateWith { check })
     }
 
     /** Checks exactly the shown items that aren't saved yet, in this format and after a switch to the other. */
@@ -92,7 +109,7 @@ data class PlaylistSelection(
 
     /** Whether leaving the page would lose anything the user did. */
     fun changed(kind: MediaKind): Boolean =
-        entries.any { it.edited } || choices.any { (index, checked) -> checked == isSaved(index, kind) }
+        entries.any { it.edited } || choices.any { (index, checked) -> canDownload(index, kind) && checked == isSaved(index, kind) }
 
     /** The length of everything that can be downloaded, or null when no length is known. */
     val totalSeconds: Long? get() = entries.filter { it.url != null }.mapNotNull { it.durationSeconds }
@@ -193,7 +210,7 @@ internal data class SavedPlaylistPage(
             SavedPlaylistPage(json.getString("url"), LinkSource.valueOf(json.getString("source")), json.getBoolean("overwrite"),
                 PlaylistSelection(entries, (choices("checked", true) + choices("unchecked", false)).toMap(),
                     capped = json.getBoolean("capped"), title = text("title"), id = text("id"), channel = text("channel"),
-                    query = json.getString("query")))
+                    query = json.getString("query"), overwrite = json.getBoolean("overwrite")))
         } catch (e: JSONException) {
             null
         } catch (e: IOException) {

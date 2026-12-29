@@ -115,8 +115,12 @@ internal fun DownloadEntry(
             val saved = item.saved
             if (item.phase == Phase.Waiting) {
                 Text(waitingStatus(item, startOnWifi), style = MaterialTheme.typography.bodyMedium)
-            } else if (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO)) {
+            } else if (item.status.isNotEmpty() &&
+                (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO))) {
                 Text(item.status, style = MaterialTheme.typography.bodyMedium)
+            }
+            for ((count, text) in listOf(item.namedCount to R.plurals.playlist_named, item.unnamedCount to R.plurals.playlist_unnamed)) {
+                if (count > 0) Text(pluralStringResource(text, count, count), style = MaterialTheme.typography.bodyMedium)
             }
             item.error?.let { error ->
                 ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {

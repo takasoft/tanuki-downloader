@@ -41,6 +41,17 @@ class DownloadHistoryTest {
         assertEquals(3, json.getJSONArray("items").length())
     }
 
+    /** The saved songs that only get a playlist's name are kept with the entry, also when nothing downloads. */
+    @Test fun songsThatOnlyGetThePlaylistsNameAreKept() {
+        val named = listOf(DownloadSource("https://youtu.be/ccccccccccc", null, position = 2))
+        val some = done.copy(request = DownloadRequest(sources, options, named), namedCount = 1, unnamedCount = 2)
+        val all = done.copy(id = "all", itemCount = 0, savedCount = 0, status = "", request = DownloadRequest(emptyList(), options, named), namedCount = 1)
+        assertEquals(listOf(some, all), DownloadHistory.decode(DownloadHistory.encode(listOf(some, all))))
+        val empty = done.copy(id = "empty", request = DownloadRequest(emptyList(), options))
+        assertEquals(null, DownloadHistory.decode(DownloadHistory.encode(listOf(empty))).single().request)
+        assertFalse("\"named" in DownloadHistory.encode(listOf(done)))
+    }
+
     @Test fun waitingAndRunningItemsComeBackInterruptedAndNeverRestart() {
         val running = failed.copy(id = "running", phase = Phase.Downloading, status = "Downloading 40.0%", error = null)
         val queued = failed.copy(id = "queued", phase = Phase.Queued, status = "Queued", error = null)

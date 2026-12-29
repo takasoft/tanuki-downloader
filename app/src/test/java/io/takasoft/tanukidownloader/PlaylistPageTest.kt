@@ -91,8 +91,35 @@ class PlaylistPageTest {
         assertFalse(page.changed(audio))
     }
 
+    /** Checking them would do nothing, so they can't be, and never count as a download. */
+    @Test fun savedSongsCanOnlyBeCheckedWithOverwriteOn() {
+        val page = PlaylistSelection(songs(3), savedIds = mapOf(audio to saved(0, 2)))
+        assertEquals(page, page.toggle(0, audio))
+        assertEquals(setOf(1), page.selected(audio))
+        assertTrue("the only new song is checked", page.allShownSelected(audio))
+        assertEquals(emptySet<Int>(), page.toggleShown(audio).selected(audio))
+        val overwrite = page.copy(overwrite = true)
+        assertEquals("they still start unchecked", setOf(1), overwrite.selected(audio))
+        val checked = overwrite.toggle(0, audio)
+        assertEquals(setOf(0, 1), checked.selected(audio))
+        // A choice from before doesn't count once overwrite is off.
+        assertEquals(setOf(1), checked.copy(overwrite = false).selected(audio))
+        assertFalse(checked.copy(overwrite = false).changed(audio))
+    }
+
+    @Test fun everySavedSongThatDoesNotDownloadGetsThePlaylistsName() {
+        val page = PlaylistSelection(songs(4), savedIds = mapOf(audio to saved(1, 3), video to saved(0)), title = " Road Trip ", overwrite = true)
+        fun named(page: PlaylistSelection, kind: MediaKind) = page.namedIndexed(kind).map { it.first }
+        assertEquals(listOf(1, 3), named(page, audio))
+        assertEquals(listOf(0), named(page, video))
+        assertEquals("a checked one gets it with its download", listOf(1), named(page.toggle(3, audio), audio))
+        assertEquals("also with nothing to download", listOf(1, 3), named(page.toggle(0, audio).toggle(2, audio), audio))
+        assertEquals("a search changes nothing", listOf(1, 3), named(page.copy(query = "Song 1"), audio))
+        for (title in listOf(null, " \n")) assertEquals(emptyList<Int>(), named(page.copy(title = title), audio))
+    }
+
     @Test fun changingTheFormatKeepsChoicesMadeByHand() {
-        val page = PlaylistSelection(songs(5), savedIds = mapOf(audio to saved(1, 2), video to saved(3)))
+        val page = PlaylistSelection(songs(5), savedIds = mapOf(audio to saved(1, 2), video to saved(3)), overwrite = true)
             .toggle(0, audio) // unchecks a new song
             .toggle(1, audio) // checks a saved one
         assertEquals(setOf(1, 3, 4), page.selected(audio))
@@ -129,7 +156,7 @@ class PlaylistPageTest {
     }
 
     @Test fun selectAllIncludesSavedSongsAndNewOnlyDropsThemAgain() {
-        val page = PlaylistSelection(songs(4), savedIds = mapOf(audio to saved(0, 1), video to saved(3)))
+        val page = PlaylistSelection(songs(4), savedIds = mapOf(audio to saved(0, 1), video to saved(3)), overwrite = true)
         val all = page.toggleShown(audio)
         assertEquals(setOf(0, 1, 2, 3), all.selected(audio))
         assertTrue(all.changed(audio))
@@ -162,10 +189,10 @@ class PlaylistPageTest {
         val entries = songs(3) + PlaylistEntry("[Private video]", null) +
             PlaylistEntry("夜 \"quoted\"\n", LinkParser.videoUrl(id(9)), "Title", "Artist", "Album", null, 3_605)
         val playlist = PlaylistSelection(entries, mapOf(0 to false, 4 to true), capped = true, title = "Road: 100%", id = "RDabc",
-            channel = "Channel", query = "ドラ")
+            channel = "Channel", query = "ドラ", overwrite = true)
         val page = SavedPlaylistPage("https://www.youtube.com/playlist?list=RDabc", LinkSource.SHARED, true, playlist)
         assertEquals(page, SavedPlaylistPage.decode(checkNotNull(page.encode())))
-        val plain = page.copy(playlist = PlaylistSelection(songs(1)))
+        val plain = page.copy(overwrite = false, playlist = PlaylistSelection(songs(1)))
         assertEquals(plain, SavedPlaylistPage.decode(checkNotNull(plain.encode())))
         assertNull(SavedPlaylistPage.decode("not a page".toByteArray()))
         assertNull(SavedPlaylistPage.decode(ByteArray(0)))

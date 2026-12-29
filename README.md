@@ -36,7 +36,8 @@ These were made from generated test media, not real songs or videos.
 - **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
   length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
   format, and edit each song's title, artist, and album before downloading. Songs you already have in
-  that format are marked and start unchecked. A search only hides songs, so the ones you picked stay
+  that format are marked and aren't downloaded again. They only get the playlist's name (see
+  [Playlist tags](#playlist-tags)). A search only hides songs, so the ones you picked stay
   picked. Private and deleted videos are listed but can't be picked. File sizes aren't shown, because
   YouTube would have to be asked about every song separately.
 - **Video or audio.** Video is saved as MP4 at Auto, 480p, 720p, or 1080p. Audio is saved as
@@ -183,8 +184,12 @@ The format is:
 The playlist name never goes into the album tag, and the position never goes into the track
 number. Those stay free for the real album.
 
-Songs you already saved start unchecked on a playlist's page. If you check one, the app adds the new
-playlist's line to the existing file instead of downloading it again. It builds an updated copy
+When you download a playlist, the songs in it that you already have in that format get its line too, and
+aren't downloaded again. If you have all of them, the button says **Add playlist name**. With **Add to
+queue**, that happens when the download starts. To download a saved song again, turn on **Overwrite existing
+files** before you open the playlist, and check the song there.
+
+To add a line to a saved file, the app builds an updated copy
 with the new tag, keeping every other tag and the cover art, and checks that copy before writing
 it over the file. A backup of the original is kept until the new content has been written and
 read back. If writing fails, the original is put back right away. If the app is killed or the

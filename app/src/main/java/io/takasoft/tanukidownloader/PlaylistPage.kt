@@ -87,7 +87,6 @@ internal fun PlaylistPage(
     playlist: PlaylistSelection,
     kind: MediaKind,
     quality: VideoQuality,
-    overwrite: Boolean,
     /** The ViewModel's current search text, read synchronously. See [rememberSyncedFieldValue]. */
     liveQuery: () -> String,
     onQuery: (String) -> Unit,
@@ -105,6 +104,7 @@ internal fun PlaylistPage(
     var leaving by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     val selected = remember(playlist, kind) { playlist.selected(kind) }
+    val named = remember(playlist, kind) { playlist.namedIndexed(kind).size }
     val shown = remember(playlist.entries, playlist.query) { playlist.shown() }
     // A phone on its side has no room for a fixed search bar, and with the keyboard open none for the bottom bar.
     val tall = LocalConfiguration.current.screenHeightDp >= 480
@@ -129,7 +129,7 @@ internal fun PlaylistPage(
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("playlist"), state = list, contentPadding = PaddingValues(bottom = 8.dp)) {
-            item { PlaylistHeader(playlist, kind, overwrite) }
+            item { PlaylistHeader(playlist, kind) }
             val search: @Composable () -> Unit = {
                 SearchBar(playlist, kind, liveQuery, onQuery, onToggleShown, onNewOnly)
             }
@@ -142,11 +142,11 @@ internal fun PlaylistPage(
             }
             items(shown, key = { it }, contentType = { "song" }) { index ->
                 PlaylistRow(index, playlist.entries[index], checked = index in selected, saved = playlist.isSaved(index, kind),
-                    file = playlist.entries[index].videoId?.let(playlist.pictures::get), onToggle = onToggle, onEdit = { editing = it })
+                    enabled = playlist.canDownload(index, kind), file = playlist.entries[index].videoId?.let(playlist.pictures::get), onToggle = onToggle, onEdit = { editing = it })
             }
         }
         if (tall || !typing) {
-            BottomBar(kind, quality, selected.size, hidden = selected.size - shown.count { it in selected },
+            BottomBar(kind, quality, selected.size, named, hidden = selected.size - shown.count { it in selected },
                 onKind, onQuality, onDownload, onAddToQueue)
         }
     }
@@ -172,7 +172,7 @@ internal fun PlaylistPage(
 }
 
 @Composable
-private fun PlaylistHeader(playlist: PlaylistSelection, kind: MediaKind, overwrite: Boolean) {
+private fun PlaylistHeader(playlist: PlaylistSelection, kind: MediaKind) {
     val songs = pluralStringResource(R.plurals.playlist_songs, playlist.entries.size, playlist.entries.size)
     val length = playlist.totalSeconds?.let { lengthText(it) + if (playlist.totalIsPartial) "+" else "" }
     val saved = playlist.entries.indices.count { playlist.isSaved(it, kind) }
@@ -200,7 +200,7 @@ private fun PlaylistHeader(playlist: PlaylistSelection, kind: MediaKind, overwri
         }
         for (note in listOfNotNull(
             if (playlist.capped) stringResource(R.string.playlist_mix_note, playlist.entries.size) else null,
-            if (saved > 0) stringResource(if (overwrite) R.string.playlist_overwrite_note else R.string.playlist_saved_note) else null,
+            if (saved > 0 && playlist.tagName != null) stringResource(if (playlist.overwrite) R.string.playlist_overwrite_note else R.string.playlist_saved_note) else null,
         )) {
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -230,6 +230,9 @@ private fun SearchBar(
     val field = rememberSyncedFieldValue(playlist.query, liveQuery)
     val searching = playlist.query.isNotBlank()
     val allSelected = remember(playlist, kind) { playlist.allShownSelected(kind) }
+    val selectable = remember(playlist, kind) { playlist.shownAvailable(kind).isNotEmpty() }
+    // Without overwrite, "Select all" already means the new ones.
+    val newOnly = playlist.overwrite && remember(playlist, kind) { playlist.entries.indices.any { playlist.isSaved(it, kind) } }
     // Rows scroll beneath it, so it needs its own background.
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp)) {
         OutlinedTextField(
@@ -246,7 +249,7 @@ private fun SearchBar(
             modifier = Modifier.fillMaxWidth().testTag("playlistSearch"),
         )
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            TextButton(onClick = onToggleShown) {
+            TextButton(onClick = onToggleShown, enabled = selectable) {
                 Text(stringResource(when {
                     searching && allSelected -> R.string.clear_shown
                     searching -> R.string.select_shown
@@ -254,7 +257,7 @@ private fun SearchBar(
                     else -> R.string.select_all
                 }))
             }
-            TextButton(onClick = onNewOnly) { Text(stringResource(R.string.new_only)) }
+            if (newOnly) TextButton(onClick = onNewOnly) { Text(stringResource(R.string.new_only)) }
         }
     }
 }
@@ -265,6 +268,8 @@ private fun PlaylistRow(
     entry: PlaylistEntry,
     checked: Boolean,
     saved: Boolean,
+    /** Whether the song can be downloaded, which a saved one only can with overwrite on. */
+    enabled: Boolean,
     /** The song's saved file, whose own picture is shown. */
     file: Uri?,
     onToggle: (Int) -> Unit,
@@ -277,11 +282,11 @@ private fun PlaylistRow(
     val stacked = LocalDensity.current.fontScale >= 1.5f
     val picture = @Composable { EntryThumbnail(file, entry.videoId, 72.dp) }
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled = available, role = Role.Checkbox, onValueChange = { onToggle(index) })
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle(index) })
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked, onCheckedChange = null, enabled = available)
+        Checkbox(checked, onCheckedChange = null, enabled = enabled)
         Text("${index + 1}", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.End,
             modifier = Modifier.widthIn(min = 20.dp))
         if (!stacked) picture()
@@ -299,7 +304,8 @@ private fun PlaylistRow(
                     color = if (available) MaterialTheme.colorScheme.primary else muted)
             }
         }
-        if (available) {
+        // The tags of a file that is already saved can't be edited here.
+        if (enabled) {
             IconButton(onClick = { onEdit(index) }) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_tags_for, title),
                     tint = if (entry.edited) MaterialTheme.colorScheme.primary else muted)
@@ -308,13 +314,17 @@ private fun PlaylistRow(
     }
 }
 
-/** The format, how many songs are checked, Add to queue, and Download. [hidden] of the checked ones don't match the search. */
+/**
+ * The format, how many songs are checked, Add to queue, and Download. [hidden] of the checked ones don't match the
+ * search. With none checked, the button can still give the [named] saved songs the playlist's name.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BottomBar(
     kind: MediaKind,
     quality: VideoQuality,
     selected: Int,
+    named: Int,
     hidden: Int,
     onKind: (MediaKind) -> Unit,
     onQuality: (VideoQuality) -> Unit,
@@ -329,9 +339,12 @@ private fun BottomBar(
             OutlinedButton(onClick = onAddToQueue, enabled = selected > 0, modifier = Modifier.testTag("playlistAddToQueue")) {
                 Text(stringResource(R.string.add_to_queue))
             }
-            Button(onClick = onDownload, enabled = selected > 0, modifier = Modifier.testTag("playlistDownload")) {
-                Text(if (selected > 0) stringResource(R.string.playlist_download_count, selected)
-                    else stringResource(R.string.playlist_download))
+            Button(onClick = onDownload, enabled = selected + named > 0, modifier = Modifier.testTag("playlistDownload")) {
+                Text(when {
+                    selected > 0 -> stringResource(R.string.playlist_download_count, selected)
+                    named > 0 -> stringResource(R.string.playlist_add_name)
+                    else -> stringResource(R.string.playlist_download)
+                })
             }
         }
     }

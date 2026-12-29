@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -69,7 +70,10 @@ internal class Downloads private constructor(private val app: Application) {
     /** One lock per saved video, so a playlist tag is never written into a video while it is being converted. */
     private val videoLocks = mutableMapOf<Uri, Mutex>()
     private val store = MediaStoreSaver(app)
-    private val inFlight = mutableSetOf<Pair<String, MediaKind>>()
+    /** Videos that one item is working on, by format: true while the file is made, false while it only gets a playlist's name. */
+    private val inFlight = MutableStateFlow(emptyMap<Pair<String, MediaKind>, Boolean>())
+    /** Held while a saved song gets a playlist's name, so a long list of them leaves the phone some room. */
+    private val naming = Mutex()
     /** Items that are being stopped to wait for Wi-Fi again, unlike cancelled ones. */
     private val pausing = mutableSetOf<String>()
     private val history = DownloadHistoryStore(File(app.filesDir, DownloadHistory.FILE_NAME))
@@ -154,7 +158,7 @@ internal class Downloads private constructor(private val app: Application) {
      */
     private suspend fun checkSavedFiles(restored: List<DownloadItem>) {
         val files = restored.mapNotNull { it.saved }
-        val playlists = restored.filter { it.itemCount > 1 && it.savedCount + it.skippedCount > 0 }.associateBy { it.id }
+        val playlists = restored.filter { it.itemCount > 1 && it.savedCount + it.skippedCount > 0 || it.itemCount == 0 }.associateBy { it.id }
         val playlistKinds = playlists.values.map { it.kind }.distinct()
         if (files.isEmpty() && playlistKinds.isEmpty()) return
         val (found, byVideo) = try {
@@ -179,7 +183,9 @@ internal class Downloads private constructor(private val app: Application) {
 
     /** A restored playlist with its first video's file, and with its totals when the history has none. */
     private fun withPlaylistFiles(item: DownloadItem, files: Map<String, MediaStoreSaver.Saved>): DownloadItem {
-        val saved = item.request?.sources.orEmpty().map { source -> LinkParser.videoId(source.url)?.let(files::get) }
+        fun files(sources: List<DownloadSource>?) = sources.orEmpty().map { source -> LinkParser.videoId(source.url)?.let(files::get) }
+        if (item.itemCount == 0) return item.copy(coverFile = item.coverFile ?: files(item.request?.named).firstNotNullOfOrNull { it?.uri })
+        val saved = files(item.request?.sources)
         val cover = item.copy(coverFile = item.coverFile ?: saved.firstOrNull()?.uri)
         if (item.durationMs != null || item.sizeBytes != null) return cover
         return saved.filterNotNull().fold(cover, ::withFile)
@@ -268,18 +274,20 @@ internal class Downloads private constructor(private val app: Application) {
         val request = item.request?.takeIf { item.canRetry } ?: return
         change { items -> items.filterNot { it.id == id } }
         add(item.url, request.sources, request.options, item.source, if (item.itemCount > 1) PreviewDetails()
-            else PreviewDetails(item.pageTitle, item.channel, durationSeconds = item.durationMs?.div(1000)))
+            else PreviewDetails(item.pageTitle, item.channel, durationSeconds = item.durationMs?.div(1000)), named = request.named)
     }
 
     /**
      * Adds an item and starts it, or with [wait] leaves it waiting. [details] is what is already known about a
      * single video, so its entry has a name while it waits, and [picture] is a saved file to show for it until then.
+     * [named] are saved videos that only get the playlist's name, see [DownloadRequest].
      */
     fun add(url: String, sources: List<DownloadSource>, options: DownloadOptions, source: LinkSource?,
-            details: PreviewDetails = PreviewDetails(), picture: Uri? = null, wait: Boolean = false): String {
+            details: PreviewDetails = PreviewDetails(), picture: Uri? = null, wait: Boolean = false,
+            named: List<DownloadSource> = emptyList()): String {
         val item = DownloadItem(UUID.randomUUID().toString(), url, options.kind, sources.size, options.quality,
             title = if (sources.size == 1) sources.single().title else options.playlistTitle,
-            request = DownloadRequest(sources, options), createdAt = System.currentTimeMillis(), source = source,
+            request = DownloadRequest(sources, options, named), createdAt = System.currentTimeMillis(), source = source,
             pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000),
             coverFile = picture)
             .let { if (wait) it.copy(phase = Phase.Waiting, status = "Waiting", heldOn = wifi.refresh().wifi) else it }
@@ -289,7 +297,7 @@ internal class Downloads private constructor(private val app: Application) {
     }
 
     private fun run(item: DownloadItem) {
-        val (sources, options) = checkNotNull(item.request)
+        val (sources, options, named) = checkNotNull(item.request)
         val converting = item.source == LinkSource.CONVERTED
         pausing.remove(item.id)
         queueOf(item).enqueue(item.id, onCancelled = {
@@ -300,10 +308,23 @@ internal class Downloads private constructor(private val app: Application) {
             }
         }) {
             try {
-                when {
-                    sources.size > 1 -> savePlaylist(item.id, sources, options, converting)
-                    converting -> convertSingle(item.id, sources.single(), options)
-                    else -> downloadSingle(item.id, sources.single(), options)
+                coroutineScope {
+                    // Beside the downloads, because it needs no network and takes no download's slot.
+                    val names = launch { nameSaved(item.id, named, options) }
+                    try {
+                        when {
+                            sources.isEmpty() -> onlyNamed(item.id, names)
+                            sources.size > 1 -> savePlaylist(item.id, sources, options, converting, names)
+                            converting -> convertSingle(item.id, sources.single(), options)
+                            else -> downloadSingle(item.id, sources.single(), options, names)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The saved songs get the name also when a download fails.
+                        finishNames(item.id, names)
+                        throw e
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -329,7 +350,7 @@ internal class Downloads private constructor(private val app: Application) {
         }
     }
 
-    private suspend fun downloadSingle(id: String, source: DownloadSource, options: DownloadOptions) {
+    private suspend fun downloadSingle(id: String, source: DownloadSource, options: DownloadOptions, names: Job) {
         val result = queue.withSlot {
             updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
             downloadOnce(id, source, options, onProgress = { progress, eta, line -> onProgress(id, progress, eta, line) },
@@ -341,6 +362,7 @@ internal class Downloads private constructor(private val app: Application) {
                 },
                 onSaving = { onSaving(id) })
         }
+        finishNames(id, names)
         singleDone(id, result, "Already downloaded")
     }
 
@@ -382,7 +404,7 @@ internal class Downloads private constructor(private val app: Application) {
      *
      * With [converting], it makes songs from the saved videos instead, one after the other.
      */
-    private suspend fun savePlaylist(id: String, sources: List<DownloadSource>, options: DownloadOptions, converting: Boolean) {
+    private suspend fun savePlaylist(id: String, sources: List<DownloadSource>, options: DownloadOptions, converting: Boolean, names: Job) {
         val total = sources.size
         val lane = if (converting) conversions else queue
         val action = if (converting) "Converting" else "Downloading"
@@ -451,6 +473,7 @@ internal class Downloads private constructor(private val app: Application) {
                     }
                 }
         }
+        finishNames(id, names)
         Log.i(TAG, "playlist of $total finished")
         updateDownload(id) {
             val skipped = if (it.skippedCount > 0) " Skipped ${it.skippedCount} already saved or downloading." else ""
@@ -460,6 +483,66 @@ internal class Downloads private constructor(private val app: Application) {
                 progress = 100f, status = "Saved ${it.savedCount} of $total.$skipped$failed",
                 error = failure?.message, errorDetail = failure?.detail, errorStep = failure?.step)
         }
+    }
+
+    // ---- a playlist's name for songs that are already saved
+
+    /**
+     * Adds the playlist to the tags of [named], one after the other. Nothing is downloaded, and a song that can't
+     * be changed is only counted. An item that stopped in between goes on after the songs that it had done.
+     */
+    private suspend fun nameSaved(id: String, named: List<DownloadSource>, options: DownloadOptions) {
+        val done = item(id)?.let { it.namedCount + it.unnamedCount } ?: return
+        for (source in named.drop(done)) {
+            val added = nameOne(id, source, options)
+            updateDownload(id) { if (added) it.copy(namedCount = it.namedCount + 1) else it.copy(unnamedCount = it.unnamedCount + 1) }
+        }
+    }
+
+    private suspend fun nameOne(id: String, source: DownloadSource, options: DownloadOptions): Boolean {
+        val videoId = LinkParser.videoId(source.url) ?: return false
+        val playlist = membership(source, options) ?: return false
+        val key = videoId to options.kind
+        // Another download may be replacing this very file.
+        claim(key, making = false)
+        try {
+            val file = withContext(Dispatchers.IO) { store.findSaved(options.kind, videoId) }.firstOrNull() ?: return false
+            updateDownload(id) { if (it.itemCount == 0 && it.coverFile == null) it.copy(coverFile = file.uri) else it }
+            return naming.withLock { addPlaylistTo(file, playlist) }
+        } catch (e: IOException) {
+            Log.w(TAG, "could not look up a saved song", e)
+            return false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "could not look up a saved song", e)
+            return false
+        } finally {
+            inFlight.update { it - key }
+        }
+    }
+
+    /** Waits for the names after the downloads are done, which is only noticed when there are many. */
+    private suspend fun finishNames(id: String, names: Job) {
+        if (names.isCompleted) return
+        updateDownload(id) {
+            if (it.phase == Phase.Cancelling || it.finished) it
+            else it.copy(phase = Phase.Processing, progress = -1f, status = "Adding the playlist name…")
+        }
+        names.join()
+    }
+
+    /** An item without anything to download: every song was saved already. */
+    private suspend fun onlyNamed(id: String, names: Job) {
+        finishNames(id, names)
+        updateDownload(id) {
+            if (it.namedCount > 0) it.copy(phase = Phase.Done, progress = 100f, status = "")
+            else it.copy(phase = Phase.Failed, progress = -1f, status = "Failed", error = "The playlist name could not be added.")
+        }
+    }
+
+    /** Waits until no other item works on the video [key], and then marks it. Main thread only, like [inFlight]. */
+    private suspend fun claim(key: Pair<String, MediaKind>, making: Boolean = true) {
+        while (key in inFlight.value) inFlight.first { key !in it }
+        inFlight.update { it + (key to making) }
     }
 
     /** The message, details, and step for a failed download. */
@@ -483,20 +566,20 @@ internal class Downloads private constructor(private val app: Application) {
     ): ItemResult {
         val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
         val key = videoId to options.kind
-        // Main-thread only. Parallel jobs never download or replace the same video and format at once.
-        if (!inFlight.add(key)) return ItemResult.InProgress
+        // Main-thread only. Parallel jobs never download or replace the same video and format at once. A playlist's
+        // song waits for the other job, because its file has to get this playlist's name too.
+        if (inFlight.value[key] == true && membership(source, options) == null) return ItemResult.InProgress
+        claim(key)
         try {
             val existing = withContext(Dispatchers.IO) { store.findSaved(options.kind, videoId) }
             if (!options.overwrite && existing.isNotEmpty()) {
                 val file = existing.first()
-                membership(source, options)?.let { playlist ->
-                    videoLocks.getOrPut(file.uri) { Mutex() }.withLock { addPlaylistTo(file, playlist) }
-                }
+                membership(source, options)?.let { addPlaylistTo(file, it) }
                 return ItemResult.Existing(file)
             }
             return ItemResult.Saved(downloadItem(id, source, existing, options, onProgress, onDetails, onSaving))
         } finally {
-            inFlight.remove(key)
+            inFlight.update { it - key }
         }
     }
 
@@ -508,11 +591,12 @@ internal class Downloads private constructor(private val app: Application) {
                                     onSaving: () -> Unit = {}): ItemResult {
         val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
         val key = videoId to MediaKind.AUDIO
-        if (!inFlight.add(key)) return ItemResult.InProgress
+        if (inFlight.value[key] == true) return ItemResult.InProgress
+        claim(key)
         try {
             return convertVideo(videoId, source, options, onProgress, onSaving)
         } finally {
-            inFlight.remove(key)
+            inFlight.update { it - key }
         }
     }
 
@@ -731,24 +815,30 @@ internal class Downloads private constructor(private val app: Application) {
         return PlaylistMembership(name, position)
     }
 
-    /** Adds a playlist to the grouping tag of a file that was already saved. Failures only log. */
-    private suspend fun addPlaylistTo(file: MediaStoreSaver.Saved, membership: PlaylistMembership) {
-        val work = File(app.cacheDir, "tags/${UUID.randomUUID()}")
-        try {
-            val result = YtDlpRuntime.use(app, "tags") {
-                YtDlpRuntime.initFfmpeg(app)
-                work.mkdirs()
-                TagWriter(app).addPlaylist(file, membership, work)
+    /**
+     * Adds a playlist to the grouping tag of a file that was already saved, but not while the file is being
+     * converted. Returns whether the playlist is in the tag now. Failures only log.
+     */
+    private suspend fun addPlaylistTo(file: MediaStoreSaver.Saved, membership: PlaylistMembership): Boolean =
+        videoLocks.getOrPut(file.uri) { Mutex() }.withLock {
+            val work = File(app.cacheDir, "tags/${UUID.randomUUID()}")
+            try {
+                val result = YtDlpRuntime.use(app, "tags") {
+                    YtDlpRuntime.initFfmpeg(app)
+                    work.mkdirs()
+                    TagWriter(app).addPlaylist(file, membership, work)
+                }
+                Log.i(TAG, "playlist tag for an existing file: $result")
+                result == TagWriter.Result.UPDATED || result == TagWriter.Result.UNCHANGED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "could not add the playlist to an existing file", e)
+                false
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
             }
-            Log.i(TAG, "playlist tag for an existing file: $result")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "could not add the playlist to an existing file", e)
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
         }
-    }
 
     private fun onProgress(id: String, progress: Float, etaSeconds: Long, line: String) {
         val processing = line.startsWith("[Merger]") || line.startsWith("[ExtractAudio]") ||

@@ -129,6 +129,9 @@ data class DownloadItem(
     val heldOn: String? = null,
     /** The indexes of a playlist's videos that are done, so an item that went back to waiting skips them. */
     val doneSources: Set<Int> = emptySet(),
+    /** How many of [DownloadRequest.named] have the playlist's name now, and how many couldn't get it. */
+    val namedCount: Int = 0,
+    val unnamedCount: Int = 0,
 ) {
     val finished: Boolean get() = phase == Phase.Done || phase == Phase.Failed || phase == Phase.Cancelled ||
         phase == Phase.Interrupted
@@ -145,7 +148,9 @@ data class DownloadItem(
     /** The file whose own picture stands for this entry, if it is still on the phone. */
     val thumbnailFile: Uri? get() = if (itemCount > 1) coverFile else saved?.uri?.takeUnless { fileMissing } ?: coverFile
     /** The video whose YouTube picture is used without a file: a playlist's first one. */
-    val thumbnailVideoId: String? get() = runCatching { LinkParser.videoId(request?.sources?.firstOrNull()?.url ?: url) }.getOrNull()
+    val thumbnailVideoId: String? get() = runCatching {
+        LinkParser.videoId(request?.let { it.sources + it.named }?.firstOrNull()?.url ?: url)
+    }.getOrNull()
 }
 
 /**
@@ -176,8 +181,11 @@ data class DownloadOptions(
     val playlistTitle: String? = null,
 )
 
-/** The videos of one queue item and how to save them. */
-data class DownloadRequest(val sources: List<DownloadSource>, val options: DownloadOptions)
+/**
+ * The videos of one queue item and how to save them. [named] are a playlist's other videos, which are saved
+ * already. They only get the playlist's name, and [sources] is empty when there is nothing else to do.
+ */
+data class DownloadRequest(val sources: List<DownloadSource>, val options: DownloadOptions, val named: List<DownloadSource> = emptyList())
 
 /**
  * What the screen shows and what the user chooses on it. The downloads themselves are in [Downloads], which this
@@ -336,7 +344,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
         _state.update { it.copy(videoQuality = quality) }
     }
 
-    fun setOverwrite(overwrite: Boolean) = _state.update { it.copy(overwrite = overwrite) }
+    fun setOverwrite(overwrite: Boolean) =
+        _state.update { it.copy(overwrite = overwrite, playlist = it.playlist?.copy(overwrite = overwrite)) }
 
     fun setTitle(title: String) = _state.update { it.copy(title = title, error = null) }
 
@@ -614,15 +623,21 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
 
     fun dismissPlaylist() = _state.update { it.copy(playlist = null) }
 
-    /** The playlist page's Download button, or with [wait] its "Add to queue". */
+    /**
+     * The playlist page's Download button, or with [wait] its "Add to queue". The songs that are already saved get
+     * the playlist's name when the entry starts. With nothing to download there is nothing to wait for.
+     */
     fun downloadPlaylistSelection(wait: Boolean = false) {
         val current = _state.value
         val playlist = current.playlist ?: return
         val sources = playlist.selectedIndexed(current.kind).mapNotNull { (index, entry) ->
             entry.url?.let { DownloadSource(it, entry.customTitle, entry.customArtist, entry.customAlbum, index + 1) }
         }
-        if (sources.isNotEmpty()) {
-            enqueue(current.url, sources, options(current).copy(playlistTitle = playlist.title), wait = wait)
+        val named = playlist.namedIndexed(current.kind).mapNotNull { (index, entry) ->
+            entry.url?.let { DownloadSource(it, null, position = index + 1) }
+        }
+        if (sources.isNotEmpty() || named.isNotEmpty()) {
+            enqueue(current.url, sources, options(current).copy(playlistTitle = playlist.title), wait = wait && sources.isNotEmpty(), named = named)
         }
     }
 
@@ -714,7 +729,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
                     if (selection.entries.all { entry -> entry.url == null }) {
                         it.copy(loadingPlaylist = false, error = "No downloadable items were found in this playlist.")
                     } else {
-                        it.copy(loadingPlaylist = false, playlist = selection)
+                        it.copy(loadingPlaylist = false, playlist = selection.copy(overwrite = it.overwrite))
                     }
                 }
             } catch (e: YoutubeDLException) {
@@ -743,9 +758,9 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
 
     /** Queues the box's job, or with [wait] only adds it, and clears the link box so the next paste starts fresh. */
     private fun enqueue(url: String, sources: List<DownloadSource>, options: DownloadOptions,
-                        details: PreviewDetails = PreviewDetails(), wait: Boolean = false) {
+                        details: PreviewDetails = PreviewDetails(), wait: Boolean = false, named: List<DownloadSource> = emptyList()) {
         val source = _state.value.linkSource
-        val id = queue.add(url, sources, options, source, details, wait = wait)
+        val id = queue.add(url, sources, options, source, details, wait = wait, named = named)
         val event = QueueEvent(id, source, change = if (wait) QueueChange.ADDED else QueueChange.QUEUED)
         linkPreviewJob?.cancel()
         _state.update {

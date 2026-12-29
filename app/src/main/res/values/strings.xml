@@ -33,8 +33,8 @@
     <!-- These read the same for one song and for many. -->
     <string name="playlist_saved" tools:ignore="PluralsCandidate">%1$d already downloaded</string>
     <string name="playlist_unavailable" tools:ignore="PluralsCandidate">%1$d unavailable</string>
-    <string name="playlist_saved_note">Saved songs start unchecked. Checking one only adds this playlist to its tags.</string>
-    <string name="playlist_overwrite_note">Overwrite is on, so saved songs that you check are downloaded again.</string>
+    <string name="playlist_saved_note">You already have the saved songs, so they aren\'t downloaded again. They only get this playlist\'s name.</string>
+    <string name="playlist_overwrite_note">Overwrite is on, so saved songs that you check are downloaded again. The others only get this playlist\'s name.</string>
     <string name="playlist_mix_note" tools:ignore="PluralsCandidate">This mix keeps going, so only its first %1$d songs are shown.</string>
     <string name="playlist_search">Search songs</string>
     <string name="clear_search">Clear search</string>
@@ -55,6 +55,15 @@
     <string name="playlist_selected_hidden" tools:ignore="PluralsCandidate">%1$d selected, %2$d not shown</string>
     <string name="playlist_download">Download</string>
     <string name="playlist_download_count">Download %1$d</string>
+    <string name="playlist_add_name">Add playlist name</string>
+    <plurals name="playlist_named">
+        <item quantity="one">%1$d song that you already had now has the playlist\'s name.</item>
+        <item quantity="other">%1$d songs that you already had now have the playlist\'s name.</item>
+    </plurals>
+    <plurals name="playlist_unnamed">
+        <item quantity="one">%1$d saved song could not get the playlist\'s name.</item>
+        <item quantity="other">%1$d saved songs could not get the playlist\'s name.</item>
+    </plurals>
     <string name="leave_playlist">Leave this playlist?</string>
     <string name="leave_playlist_text">Your choices and tag edits here will be lost.</string>
     <string name="leave">Leave</string>

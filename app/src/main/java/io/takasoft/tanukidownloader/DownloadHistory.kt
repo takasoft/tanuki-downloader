@@ -44,6 +44,8 @@ internal data class DownloadRecord(
     val onWifi: Boolean = false,
     val heldOn: String? = null,
     val doneSources: Set<Int> = emptySet(),
+    val namedCount: Int = 0,
+    val unnamedCount: Int = 0,
 )
 
 /** The fields of [MediaStoreSaver.Saved], with the content URI as a string. */
@@ -155,6 +157,8 @@ internal object DownloadHistory {
         .putOpt("onWifi", true.takeIf { onWifi })
         .putOpt("heldOn", heldOn)
         .putOpt("doneSources", doneSources.takeIf { it.isNotEmpty() }?.let { JSONArray(it.sorted()) })
+        .putOpt("namedCount", namedCount.takeIf { it > 0 })
+        .putOpt("unnamedCount", unnamedCount.takeIf { it > 0 })
 
     private fun JSONObject.toRecord(): DownloadRecord {
         val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
@@ -163,7 +167,8 @@ internal object DownloadHistory {
             url = getString("url"),
             kind = kind,
             videoQuality = enumValue<VideoQuality>(optString("videoQuality")) ?: VideoQuality.AUTO,
-            itemCount = optInt("itemCount", 1).coerceAtLeast(1),
+            // None when a playlist's name was only added to songs that were saved already.
+            itemCount = optInt("itemCount", 1).coerceAtLeast(0),
             title = text("title"),
             request = optJSONObject("request")?.let { runCatching { it.toRequest(kind) }.getOrNull() },
             // A phase from a newer version is shown as interrupted, which is always safe to retry or remove.
@@ -187,36 +192,43 @@ internal object DownloadHistory {
             onWifi = optBoolean("onWifi"),
             heldOn = text("heldOn"),
             doneSources = optJSONArray("doneSources")?.let { list -> (0 until list.length()).map(list::getInt).toSet() }.orEmpty(),
+            namedCount = optInt("namedCount"),
+            unnamedCount = optInt("unnamedCount"),
         )
     }
 
     private fun DownloadRequest.toJson(): JSONObject = JSONObject()
-        .put("sources", JSONArray().apply {
-            sources.forEach {
-                put(JSONObject().put("url", it.url).putOpt("title", it.title).putOpt("artist", it.artist)
-                    .putOpt("album", it.album).putOpt("position", it.position))
-            }
-        })
+        .put("sources", sources.toJson())
+        .putOpt("named", named.takeIf { it.isNotEmpty() }?.toJson())
         .put("videoQuality", options.quality.name)
         .put("overwrite", options.overwrite)
         .put("relativePath", options.relativePath)
         .putOpt("playlistTitle", options.playlistTitle)
 
-    private fun JSONObject.toRequest(kind: MediaKind): DownloadRequest {
-        val list = getJSONArray("sources")
-        val sources = (0 until list.length()).map { index ->
-            val source = list.getJSONObject(index)
-            DownloadSource(source.getString("url"), source.text("title"), source.text("artist"), source.text("album"),
-                source.optInt("position", 0).takeIf { it > 0 })
+    private fun List<DownloadSource>.toJson() = JSONArray().also { list ->
+        forEach {
+            list.put(JSONObject().put("url", it.url).putOpt("title", it.title).putOpt("artist", it.artist)
+                .putOpt("album", it.album).putOpt("position", it.position))
         }
-        if (sources.isEmpty()) throw JSONException("No sources")
+    }
+
+    private fun JSONArray.toSources() = (0 until length()).map { index ->
+        val source = getJSONObject(index)
+        DownloadSource(source.getString("url"), source.text("title"), source.text("artist"), source.text("album"),
+            source.optInt("position", 0).takeIf { it > 0 })
+    }
+
+    private fun JSONObject.toRequest(kind: MediaKind): DownloadRequest {
+        val sources = getJSONArray("sources").toSources()
+        val named = optJSONArray("named")?.toSources().orEmpty()
+        if (sources.isEmpty() && named.isEmpty()) throw JSONException("No sources")
         return DownloadRequest(sources, DownloadOptions(
             kind = kind,
             quality = enumValue<VideoQuality>(optString("videoQuality")) ?: VideoQuality.AUTO,
             overwrite = optBoolean("overwrite"),
             relativePath = getString("relativePath"),
             playlistTitle = text("playlistTitle"),
-        ))
+        ), named)
     }
 
     private fun SavedFileRecord.toJson(): JSONObject = JSONObject()
@@ -313,7 +325,7 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
     fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
     createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep, source = source, pageTitle = pageTitle,
     channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi, heldOn = heldOn,
-    doneSources = doneSources,
+    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
 )
 
 internal fun DownloadRecord.toItem() = DownloadItem(
@@ -326,5 +338,5 @@ internal fun DownloadRecord.toItem() = DownloadItem(
     savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
     request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt, source = source,
     pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
-    heldOn = heldOn, doneSources = doneSources,
+    heldOn = heldOn, doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
 )
