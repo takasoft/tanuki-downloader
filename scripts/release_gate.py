@@ -153,6 +153,7 @@ class Device:
         """Waits until the device from [launch] is ready, and starts it again if it is gone."""
         if self.emulator is None:
             if self.alive():
+                self.check_sim()
                 return
             self.launch(avd)
         started = time.time()
@@ -162,9 +163,32 @@ class Device:
             if self.alive() and self.shell("getprop sys.boot_completed") == "1":
                 say(f"Booted, after waiting for {time.time() - started:.0f} s")
                 self.settle()
+                self.check_sim()
                 return
             time.sleep(2)
         raise EmulatorDied("the emulator did not start within 10 minutes")
+
+    def check_sim(self) -> None:
+        """
+        On a busy computer, Android can give up on the emulator's modem while it boots. It then has no SIM card, and
+        so no mobile data for the Wi-Fi tests, until it starts again.
+        """
+
+        def loaded(limit: float) -> bool:
+            end = time.time() + limit
+            while self.shell("getprop gsm.sim.state") != "LOADED":
+                if time.time() > end:
+                    return False
+                time.sleep(2)
+            return True
+
+        if not self.is_emulator or loaded(20):
+            return
+        say("The emulator started without its SIM card, so Android starts again")
+        self.restart()
+        self.settle()
+        if not loaded(60):
+            say("There is still no SIM card, so tests that need mobile data will fail")
 
     def animations(self, on: bool) -> None:
         """
