@@ -73,7 +73,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -81,7 +80,6 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.util.Date
 
 private const val TAG = "TanukiDownloader"
@@ -115,6 +113,13 @@ class MainActivity : ComponentActivity() {
                                 downloadScroll.scrollToItem(0)
                             }
                         }
+                    }
+                    LaunchedEffect(state.queueEvent) {
+                        val event = state.queueEvent ?: return@LaunchedEffect
+                        if (event.alreadyQueued) toast(getString(R.string.already_queued))
+                        // A pasted link was entered at the link box, so the screen stays there for the next one.
+                        if (event.source != LinkSource.PASTED) downloadScroll.showEntry(state.downloads, event.itemId)
+                        vm.queueEventShown(event)
                     }
                     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                         AppBar(
@@ -157,7 +162,6 @@ class MainActivity : ComponentActivity() {
                                 onDownloadPreview = vm::downloadPreview,
                                 onDismissLinkPreview = vm::dismissLinkPreview,
                                 errorReport = vm::errorReport,
-                                onDismissStarted = vm::dismissStarted,
                             )
                         }
                     }
@@ -269,7 +273,7 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_SEND -> if (intent.type == "text/plain") {
                 vm.receiveShared(intent.getStringExtra(Intent.EXTRA_TEXT))
-                sharedLinkCount.value++
+                showLinkBox()
             }
             YouTubeSearch.ACTION_USE_LINK -> {
                 val page = intent.data?.takeIf { it.scheme == "https" || it.scheme == "http" }
@@ -277,12 +281,17 @@ class MainActivity : ComponentActivity() {
                     is LinkResult.Valid -> {
                         // Picked inside the app's own search, so it follows the search-links setting.
                         vm.useLink(link.url)
-                        sharedLinkCount.value++
+                        showLinkBox()
                     }
                     is LinkResult.Invalid -> toast("Open a YouTube video or playlist before using its link")
                 }
             }
         }
+    }
+
+    /** Scrolls up to the preview, review, or message for a link from outside, unless it went straight to the queue. */
+    private fun showLinkBox() {
+        if (vm.state.value.queueEvent == null) sharedLinkCount.value++
     }
 
     private fun searchYouTube(query: String) {
@@ -362,7 +371,6 @@ internal fun DownloaderScreen(
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
         ErrorMessages.report(message, detail, link, format, step, BuildConfig.VERSION_NAME, null, failedAt)
     },
-    onDismissStarted: () -> Unit = {},
 ) {
     val linkField = rememberSyncedFieldValue(state.url) { live().url }
     val url = linkField.value.text
@@ -438,12 +446,6 @@ internal fun DownloaderScreen(
                     LinkPreviewCard(preview, state.kind, queued) { message, detail ->
                         errorReport(message, detail, preview.url, formatName(state.kind, state.videoQuality),
                             FailedStep.INFO, null)
-                    }
-                }
-                state.started?.let { started ->
-                    state.downloads.firstOrNull { it.id == started.id }?.let { item ->
-                        StartedDownloadCard(started, item, onCancel = { onCancelDownload(item.id) },
-                            onRemove = { onRemoveDownload(item.id) }, onDismiss = onDismissStarted, errorReport = errorReport)
                     }
                 }
                 state.notice?.let { notice ->
@@ -528,7 +530,7 @@ internal fun DownloaderScreen(
             }
             // Newest first on screen. The queue itself still starts jobs in the order they were added.
             items(state.downloads.asReversed(), key = { it.id }) { item ->
-                DownloadCard(item, onCancel = { onCancelDownload(item.id) }, onRemove = { onRemoveDownload(item.id) },
+                DownloadEntry(item, onCancel = { onCancelDownload(item.id) }, onRemove = { onRemoveDownload(item.id) },
                     onRetry = { onRetryDownload(item.id) }, onPlay, onShare, errorReport)
             }
         }
@@ -563,121 +565,6 @@ internal fun formatName(kind: MediaKind, quality: VideoQuality) =
 /** Builds the Copy error details text: message, details, link, format, step, and when it failed. */
 internal typealias ErrorReporter =
     suspend (String, String?, String?, String?, FailedStep?, Long?) -> String
-
-/**
- * The download a shared or pasted link started without a preview. It sits under the link box, so the
- * user sees right away what started and in which format, with Cancel (or Remove while it waits) at hand.
- */
-@Composable
-private fun StartedDownloadCard(
-    started: StartedDownload,
-    item: DownloadItem,
-    onCancel: () -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-    errorReport: ErrorReporter,
-) {
-    val format = if (item.kind == MediaKind.VIDEO) "Video (MP4) · ${item.videoQuality.label}" else "Audio (M4A)"
-    val heading = when {
-        started.alreadyQueued -> "That video is already in the queue"
-        else -> when (started.source) {
-            LinkSource.SHARED -> "Shared link started downloading"
-            LinkSource.PASTED -> "Pasted link started downloading"
-            LinkSource.SEARCH -> "Link from search started downloading"
-        }
-    }
-    Card(
-        Modifier.fillMaxWidth().testTag("startedDownload"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(heading, style = MaterialTheme.typography.titleSmall)
-            Text(item.saved?.displayName ?: item.title ?: item.url, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(format, modifier = Modifier.testTag("startedFormat"))
-            Text(item.status, style = MaterialTheme.typography.bodySmall)
-            // A direct share or "Use this link" that fails explains itself here too, not only in the queue.
-            item.error?.let { error ->
-                ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {
-                    errorReport(error, item.errorDetail, item.url, formatName(item.kind, item.videoQuality),
-                        item.errorStep, item.finishedAt)
-                })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.phase == Phase.Queued) {
-                    OutlinedButton(onClick = onRemove) { Text("Remove") }
-                } else if (item.canCancel) {
-                    OutlinedButton(onClick = onCancel) { Text("Cancel") }
-                }
-                TextButton(onClick = onDismiss) { Text("Hide") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DownloadCard(
-    item: DownloadItem,
-    onCancel: () -> Unit,
-    onRemove: () -> Unit,
-    onRetry: () -> Unit,
-    onPlay: (MediaStoreSaver.Saved) -> Unit,
-    onShare: (MediaStoreSaver.Saved) -> Unit,
-    errorReport: ErrorReporter,
-) {
-    val format = formatName(item.kind, item.videoQuality)
-    val kind = if (item.itemCount == 1) format else "$format playlist · ${item.itemCount} items"
-    // Finished items show when they ended, which matters once the history spans days.
-    val time = item.finishedAt.takeIf { item.finished }?.let {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
-    }
-    Card(Modifier.fillMaxWidth().testTag("download-${item.id}")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(item.saved?.displayName ?: item.title ?: item.url, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (time == null) kind else "$kind · $time", style = MaterialTheme.typography.bodySmall)
-            if (!item.finished && item.phase != Phase.Queued) {
-                if (item.progress >= 0f) {
-                    LinearProgressIndicator(progress = { item.progress / 100f }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            }
-            Text(item.status)
-            item.error?.let { error ->
-                ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {
-                    errorReport(error, item.errorDetail, item.url, kind, item.errorStep, item.finishedAt)
-                })
-            }
-            if (item.phase == Phase.Queued) {
-                OutlinedButton(onClick = onRemove) { Text("Remove") }
-            } else if (item.canCancel) {
-                OutlinedButton(onClick = onCancel) { Text("Cancel") }
-            }
-            item.saved?.let { file ->
-                if (item.fileMissing) {
-                    Text("File missing", color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                    return@let
-                }
-                if (file.kind == MediaKind.VIDEO) {
-                    Text(
-                        file.resolution?.let { "Saved resolution: $it" } ?: "Saved resolution unavailable",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onPlay(file) }) { Text(stringResource(R.string.play)) }
-                    OutlinedButton(onClick = { onShare(file) }) { Text("Share") }
-                }
-            }
-            if (item.finished) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (item.canRetry) OutlinedButton(onClick = onRetry) { Text("Retry") }
-                    TextButton(onClick = onRemove) { Text("Remove") }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun PlaylistDialog(

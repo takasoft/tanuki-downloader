@@ -132,16 +132,20 @@ internal object RemoteThumbnails {
     /** The image, or null when it can't be loaded, for example offline. */
     suspend fun load(url: String, targetPx: Int): Bitmap? = images.get(url) ?: withContext(Dispatchers.IO) {
         try {
-            val bytes = fetch(url) ?: return@withContext null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = artworkSampleSize(bounds.outWidth, bounds.outHeight, targetPx)
-            }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { images.put(url, it) }
+            fetch(url)?.let { decode(it, targetPx) }?.also { images.put(url, it) }
         } catch (e: IOException) {
             null
         }
+    }
+
+    /** The image in [bytes] at about [targetPx], or null when it isn't an image. */
+    fun decode(bytes: ByteArray, targetPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = artworkSampleSize(bounds.outWidth, bounds.outHeight, targetPx)
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     /** The bytes at [url], up to 2 MB, or null for any other answer. */

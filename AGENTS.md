@@ -26,6 +26,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   writes that file so a kill or power loss can be undone on the next start.
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
 - `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
+- `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, and
+  `EntryThumbnails.kt` loads its picture, from the saved file first.
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`

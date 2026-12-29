@@ -5,4 +5,17 @@
     <string name="app_version">バージョン %1$s</string>
     <string name="play">再生</string>
     <string name="use_this_link">このリンクを使う</string>
+    <string name="source_shared">共有したリンク</string>
+    <string name="source_pasted">貼り付けたリンク</string>
+    <string name="source_search">検索から</string>
+    <string name="already_queued">その動画はすでにキューにあります</string>
+    <plurals name="playlist_items">
+        <item quantity="other">%1$d件</item>
+    </plurals>
+    <string name="show_details">詳細を表示</string>
+    <string name="hide_details">詳細を隠す</string>
+    <string name="detail_file">ファイル: %1$s</string>
+    <string name="detail_folder">フォルダ: %1$s</string>
+    <string name="detail_resolution">解像度: %1$s</string>
+    <string name="detail_link">リンク: %1$s</string>
 </resources>

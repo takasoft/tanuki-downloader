@@ -35,6 +35,12 @@ internal data class DownloadRecord(
     val createdAt: Long,
     val finishedAt: Long?,
     val errorStep: FailedStep? = null,
+    // Added after the first release. Entries saved before that don't have them.
+    val source: LinkSource? = null,
+    val pageTitle: String? = null,
+    val channel: String? = null,
+    val durationMs: Long? = null,
+    val sizeBytes: Long? = null,
 )
 
 /** The fields of [MediaStoreSaver.Saved], with the content URI as a string. */
@@ -48,6 +54,8 @@ internal data class SavedFileRecord(
     val artist: String?,
     val album: String?,
     val resolution: String?,
+    val durationMs: Long? = null,
+    val sizeBytes: Long? = null,
 )
 
 /**
@@ -109,7 +117,7 @@ internal object DownloadHistory {
         a.size == b.size && a.indices.all { a[it] === b[it] || persisted(a[it]) == persisted(b[it]) }
 
     private fun persisted(item: DownloadItem) =
-        item.copy(progress = -1f, status = if (item.phase in ACTIVE) "" else item.status)
+        item.copy(progress = -1f, coverFile = null, status = if (item.phase in ACTIVE) "" else item.status)
 
     private fun DownloadRecord.toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -132,6 +140,11 @@ internal object DownloadHistory {
         .put("failedCount", failedCount)
         .put("createdAt", createdAt)
         .putOpt("finishedAt", finishedAt)
+        .putOpt("source", source?.name)
+        .putOpt("pageTitle", pageTitle)
+        .putOpt("channel", channel)
+        .putOpt("durationMs", durationMs)
+        .putOpt("sizeBytes", sizeBytes)
 
     private fun JSONObject.toRecord(): DownloadRecord {
         val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
@@ -154,8 +167,13 @@ internal object DownloadHistory {
             skippedCount = optInt("skippedCount"),
             failedCount = optInt("failedCount"),
             createdAt = optLong("createdAt"),
-            finishedAt = if (has("finishedAt") && !isNull("finishedAt")) getLong("finishedAt") else null,
+            finishedAt = number("finishedAt"),
             errorStep = enumValue<FailedStep>(text("errorStep")),
+            source = enumValue<LinkSource>(text("source")),
+            pageTitle = text("pageTitle"),
+            channel = text("channel"),
+            durationMs = number("durationMs"),
+            sizeBytes = number("sizeBytes"),
         )
     }
 
@@ -198,6 +216,8 @@ internal object DownloadHistory {
         .putOpt("artist", artist)
         .putOpt("album", album)
         .putOpt("resolution", resolution)
+        .putOpt("durationMs", durationMs)
+        .putOpt("sizeBytes", sizeBytes)
 
     private fun JSONObject.toFile(): SavedFileRecord =
         SavedFileRecord(
@@ -210,10 +230,14 @@ internal object DownloadHistory {
             artist = text("artist"),
             album = text("album"),
             resolution = text("resolution"),
+            durationMs = number("durationMs"),
+            sizeBytes = number("sizeBytes"),
         )
 
     /** An optional string. org.json's optString turns a missing value into "" and null into "null". */
     private fun JSONObject.text(name: String): String? = if (has(name) && !isNull(name)) getString(name) else null
+
+    private fun JSONObject.number(name: String): Long? = if (has(name) && !isNull(name)) getLong(name) else null
 
     private inline fun <reified T : Enum<T>> enumValue(name: String?): T? =
         enumValues<T>().firstOrNull { it.name == name }
@@ -271,10 +295,11 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
     request = request, phase = phase, status = status, error = error, errorDetail = errorDetail,
     file = saved?.let {
         SavedFileRecord(it.uri.toString(), it.displayName, it.mimeType, it.location, it.kind, it.title, it.artist,
-            it.album, it.resolution)
+            it.album, it.resolution, it.durationMs, it.sizeBytes)
     },
     fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
-    createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep,
+    createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep, source = source, pageTitle = pageTitle,
+    channel = channel, durationMs = durationMs, sizeBytes = sizeBytes,
 )
 
 internal fun DownloadRecord.toItem() = DownloadItem(
@@ -282,8 +307,9 @@ internal fun DownloadRecord.toItem() = DownloadItem(
     status = status, error = error, errorDetail = errorDetail, errorStep = errorStep,
     saved = file?.let {
         MediaStoreSaver.Saved(Uri.parse(it.uri), it.displayName, it.mimeType, it.location, it.kind, it.title,
-            it.artist, it.album, it.resolution)
+            it.artist, it.album, it.resolution, it.durationMs, it.sizeBytes)
     },
     savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
-    request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt,
+    request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt, source = source,
+    pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes,
 )

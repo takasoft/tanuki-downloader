@@ -5,4 +5,18 @@
     <string name="app_version">Version %1$s</string>
     <string name="play">Play</string>
     <string name="use_this_link">Use this link</string>
+    <string name="source_shared">Shared link</string>
+    <string name="source_pasted">Pasted link</string>
+    <string name="source_search">From search</string>
+    <string name="already_queued">That video is already in the queue</string>
+    <plurals name="playlist_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="show_details">Show details</string>
+    <string name="hide_details">Hide details</string>
+    <string name="detail_file">File: %1$s</string>
+    <string name="detail_folder">Folder: %1$s</string>
+    <string name="detail_resolution">Resolution: %1$s</string>
+    <string name="detail_link">Link: %1$s</string>
 </resources>

@@ -84,7 +84,6 @@ class KilledDownloadTest {
             server.redirectVideos()
             server.watchPage(id, "Killed Artist - Killed $tag", File(work, "killed.m4a"))
             open()
-            ui.scrollTo(link)
             ui.scrollTo("Interrupted")
             ui.waitFor("the partial download to be removed") { Unit.takeIf { workFolders().isEmpty() } }
             SystemClock.sleep(3_000)
@@ -95,13 +94,13 @@ class KilledDownloadTest {
             val saved = ui.waitFor("the retried song", timeoutMs = 180_000) {
                 store.findSaved(MediaKind.AUDIO, id).singleOrNull()?.takeIf { it.title == "Killed $tag" }
             }
-            ui.scrollTo(saved.displayName)
+            ui.scrollTo("Killed $tag")
             ui.waitUntilGone("Cancel")
             assertEquals(listOf(saved.uri), store.findSaved(MediaKind.AUDIO, id).map { it.uri })
             assertFalse("the interrupted row should be replaced", ui.exists("Interrupted") || ui.exists(link))
             assertNothingLeftBehind()
             ui.clickAfterScrolling("Remove")
-            ui.waitUntilGone(saved.displayName)
+            ui.waitUntilGone("Killed $tag")
         } finally {
             TestHooks.videoSource = null
             server.close()

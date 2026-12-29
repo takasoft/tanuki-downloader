@@ -32,7 +32,9 @@ class DownloadHistoryTest {
         fileMissing = false, savedCount = 0, finishedAt = null)
 
     @Test fun recordsSurviveARoundTrip() {
-        val records = listOf(done, failed, failed.copy(id = "step", errorStep = FailedStep.CONVERT))
+        val detailed = failed.copy(id = "details", source = LinkSource.SEARCH, pageTitle = "Page title", channel = "Channel",
+            durationMs = 225_000, sizeBytes = 48_000_000, file = done.file!!.copy(durationMs = 224_870, sizeBytes = 5_200_000))
+        val records = listOf(done, detailed, failed.copy(id = "step", errorStep = FailedStep.CONVERT))
         assertEquals(records, DownloadHistory.decode(DownloadHistory.encode(records)))
         val json = JSONObject(DownloadHistory.encode(records))
         assertEquals(DownloadHistory.VERSION, json.getInt("version"))
@@ -102,6 +104,12 @@ class DownloadHistoryTest {
         assertEquals(1, record.itemCount)
         assertEquals(null, record.request)
         assertEquals(null, record.finishedAt)
+        // The first release didn't save these. An unknown source is not taken for any of the known ones.
+        assertEquals(null, record.source)
+        assertEquals(null, record.durationMs)
+        assertEquals(null, record.file!!.sizeBytes)
+        val newer = JSONObject(minimal).apply { getJSONArray("items").getJSONObject(0).put("source", "WIDGET") }
+        assertEquals(null, DownloadHistory.decode(newer.toString()).single().source)
     }
 
     @Test(expected = JSONException::class)
