@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Waiting downloads start on Wi-Fi, also after a restart, and show their progress. The library that
+         schedules the yt-dlp updates already asks for the first three. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <queries>
         <!-- In-app search opens YouTube in a browser or Custom Tab. -->
@@ -43,6 +51,23 @@
             android:authorities="${applicationId}.sharedmedia"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- Only Android itself can start its jobs. Before Android 14 it is also a foreground service, so the
+             permission that Android 14 wants for that type isn't needed. -->
+        <service
+            android:name=".WifiStartService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:ignore="ForegroundServicePermission" />
+        <receiver
+            android:name=".WifiStartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".MainActivity"

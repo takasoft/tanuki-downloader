@@ -1,10 +1,12 @@
 package io.takasoft.tanukidownloader
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -24,6 +26,17 @@ class UiDriver(private val instrumentation: Instrumentation) {
     companion object {
         /** Lookups poll, so a generous limit costs nothing when the app is quick and absorbs a busy host. */
         const val DEFAULT_TIMEOUT_MS = 20_000L
+
+        /** Every wait is logged under this tag, to see where a slow test spends its time. */
+        const val WAIT_TAG = "TanukiWait"
+
+        /** How long the same window must keep the focus before a key is sent to it. */
+        const val STEADY_FOCUS_MS = 500L
+
+        /** Android lists one of these for as long as it is turning the screen. Which one depends on its version. */
+        val TURNING = Regex("""^\s*(AsyncRotationController|mScreenRotationAnimation:)\s*$""", RegexOption.MULTILINE)
+        val FOCUSED_WINDOW = Regex("""mCurrentFocus=Window\{([0-9a-f]+) """)
+        val KEY_WINDOW = Regex("""FocusedWindows:\s+displayId=0, name='(?:Window\{)?([0-9a-f]+) """)
     }
 
     /**
@@ -48,11 +61,17 @@ class UiDriver(private val instrumentation: Instrumentation) {
 
     /** Polls [condition] until it returns a value or [timeoutMs] passes. */
     fun <T : Any> waitFor(description: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, condition: () -> T?): T {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        val started = SystemClock.elapsedRealtime()
+        val deadline = started + timeoutMs
+        var looks = 0
         do {
+            looks++
             try {
                 dismissSystemNotResponding()
-                condition()?.let { return it }
+                condition()?.let {
+                    Log.d(WAIT_TAG, "${SystemClock.elapsedRealtime() - started} ms, $looks looks: $description")
+                    return it
+                }
             } catch (_: IllegalStateException) {
                 // The window can change while its tree is read. Read it again.
             }
@@ -79,6 +98,40 @@ class UiDriver(private val instrumentation: Instrumentation) {
             Log.w("TanukiDownloader", "answering a system dialog: $message")
             generateSequence(button) { it.parent }.firstOrNull { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
+    }
+
+    fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .use { it.readBytes().decodeToString() }
+
+    /**
+     * Presses Back once, as soon as Android would hand it to the window on screen.
+     *
+     * While the screen turns, or a window opens or closes, the old window can still report the focus. Then
+     * for a moment no window has it, and Android drops a key pressed in that gap.
+     */
+    fun pressBack() {
+        var window: String? = null
+        var since = 0L
+        waitFor("a window ready for keys") {
+            val now = SystemClock.elapsedRealtime()
+            val current = keyWindow()
+            if (current != window) {
+                window = current
+                since = now
+            }
+            Unit.takeIf { current != null && now - since >= STEADY_FOCUS_MS }
+        }
+        assertTrue("Could not press Back", instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    }
+
+    /** The window that gets the next key, or null while the screen turns or the focus is moving to another window. */
+    private fun keyWindow(): String? {
+        val windows = shell("dumpsys window displays")
+        if (TURNING.containsMatchIn(windows)) return null
+        // The input system hears about a new focus later than the window manager and is what sends the keys.
+        val receiver = KEY_WINDOW.find(shell("dumpsys input"))?.groupValues?.get(1)
+        return receiver?.takeIf { it == FOCUSED_WINDOW.find(windows)?.groupValues?.get(1) }
     }
 
     fun findLabel(label: String, clickable: Boolean = false, editable: Boolean = false, timeoutMs: Long = DEFAULT_TIMEOUT_MS) =
@@ -198,7 +251,8 @@ class UiDriver(private val instrumentation: Instrumentation) {
             Log.w("TanukiDownloader", "could not take a screenshot", e)
         }
         val outline = buildString {
-            root()?.let { outline(it, 0, this) } ?: append("(no active window)\n")
+            // The small test image has an empty, black home screen, so without the app a black picture is right.
+            root()?.let { append("Active window: ${it.packageName}\n"); outline(it, 0, this) } ?: append("(no active window)\n")
         }
         File(directory, "$name.txt").writeText(outline)
     }
@@ -208,7 +262,7 @@ class UiDriver(private val instrumentation: Instrumentation) {
         out.append("  ".repeat(depth)).append(node.className?.toString()?.substringAfterLast('.'))
         node.text?.let { out.append(" text=\"").append(it).append('"') }
         node.contentDescription?.let { out.append(" desc=\"").append(it).append('"') }
-        node.stateDescription?.let { out.append(" state=\"").append(it).append('"') }
+        if (Build.VERSION.SDK_INT >= 30) node.stateDescription?.let { out.append(" state=\"").append(it).append('"') }
         if (node.isClickable) out.append(" clickable")
         if (!node.isEnabled) out.append(" disabled")
         out.append(' ').append(bounds.toShortString()).append('\n')

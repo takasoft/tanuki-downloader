@@ -42,6 +42,7 @@ class LinkPreviewDeviceTest {
     private var originalSettings: Map<String, *> = emptyMap<String, Any>()
 
     @Before fun setUp() {
+        runBlocking { Downloads.forget() }
         originalHistory = historyFile.takeIf { it.isFile }?.readBytes()
         originalSettings = settings.all.toMap()
         server = FixtureServer()
@@ -55,7 +56,7 @@ class LinkPreviewDeviceTest {
         TestHooks.videoSource = null
         TestHooks.playlistJson = null
         server.close()
-        Thread.sleep(500)
+        runBlocking { Downloads.forget() }
         originalHistory?.let { historyFile.writeBytes(it) } ?: historyFile.delete()
         settings.edit().clear().apply {
             for ((key, value) in originalSettings) when (value) {
@@ -317,7 +318,7 @@ class LinkPreviewDeviceTest {
     fun eachPreviewSettingOnlyChangesItsOwnPath() = runBlocking<Unit> {
         val vm = newViewModel()
         instrumentation.runOnMainSync { vm.setKind(MediaKind.AUDIO) }
-        val sources = LinkSource.entries
+        val sources = LinkSource.entries - LinkSource.CONVERTED
         for (changed in sources) for (value in listOf(true, false)) {
             val wanted = sources.associateWith { if (it == changed) value else !value }
             instrumentation.runOnMainSync {
@@ -338,6 +339,7 @@ class LinkPreviewDeviceTest {
                         LinkSource.SHARED -> vm.receiveShared(link)
                         LinkSource.PASTED -> vm.editUrl(link)
                         LinkSource.SEARCH -> vm.useLink(link)
+                        LinkSource.CONVERTED -> error("Not a link")
                     }
                 }
                 val state = vm.state.value
@@ -372,7 +374,7 @@ class LinkPreviewDeviceTest {
             vm.setKind(MediaKind.AUDIO)
             vm.setPreviewShared(true); vm.setPreviewPasted(true); vm.setPreviewSearch(true)
         }
-        for (source in LinkSource.entries) {
+        for (source in LinkSource.entries - LinkSource.CONVERTED) {
             val id = Fixtures.videoId()
             server.previewPages(id, "Known title $id", "Known channel")
             val link = "https://www.youtube.com/watch?v=$id"
@@ -381,6 +383,7 @@ class LinkPreviewDeviceTest {
                     LinkSource.SHARED -> vm.receiveShared(link)
                     LinkSource.PASTED -> vm.editUrl(link)
                     LinkSource.SEARCH -> vm.useLink(link)
+                    LinkSource.CONVERTED -> error("Not a link")
                 }
                 // An added space still points to the same video.
                 vm.editUrl("$link ")
@@ -421,22 +424,99 @@ class LinkPreviewDeviceTest {
         instrumentation.runOnMainSync { vm.state.value.downloads.filter { it.id !in before }.forEach { vm.remove(it.id) } }
     }
 
+    /**
+     * "New links" says what links without a preview do. With "Add to queue" they all wait, and one whose video
+     * already waits stays as it is. With "Download now" they start, also the ones that waited. A preview and the
+     * buttons don't follow the setting.
+     */
     @Test
-    fun allThreePreviewSettingsAreSavedForTheNextStart() = runBlocking<Unit> {
+    fun linksWithoutAPreviewWaitOrStartAsTheSettingSays() = runBlocking<Unit> {
+        // Nothing is served for these videos, so a download that starts fails by itself.
+        val vm = newViewModel()
+        fun phases(ids: List<String>) = ids.map { id -> vm.state.value.downloads.single { LinkParser.videoId(it.url) == id }.phase }
+        fun link(id: String) = "https://youtu.be/$id"
+        fun open(source: LinkSource, id: String) = instrumentation.runOnMainSync {
+            when (source) {
+                LinkSource.SHARED -> vm.receiveShared(link(id))
+                LinkSource.PASTED -> vm.editUrl(link(id))
+                LinkSource.SEARCH -> vm.useLink(link(id))
+                LinkSource.CONVERTED -> error("Not a link")
+            }
+        }
+        val sources = LinkSource.entries - LinkSource.CONVERTED
+        val ids = sources.associateWith { Fixtures.videoId() }
+        val several = List(2) { Fixtures.videoId() }
+        val before = vm.state.value.downloads.map { it.id }
+        instrumentation.runOnMainSync {
+            vm.setKind(MediaKind.AUDIO)
+            vm.setPreviewShared(false); vm.setPreviewPasted(false); vm.setPreviewSearch(false)
+            vm.setQueueLinks(true)
+        }
+        try {
+            for ((source, id) in ids) {
+                open(source, id)
+                val item = vm.state.value.downloads.last()
+                assertEquals(id, LinkParser.videoId(item.url))
+                assertEquals(Phase.Waiting, item.phase)
+                assertEquals(QueueEvent(item.id, source, change = QueueChange.ADDED), vm.state.value.queueEvent)
+                // The same link again leaves it waiting and says that it is there.
+                open(source, id)
+                assertEquals(QueueEvent(item.id, source, alreadyQueued = true), vm.state.value.queueEvent)
+                assertEquals("", vm.state.value.url)
+            }
+            instrumentation.runOnMainSync { vm.editUrl(several.joinToString("\n", transform = ::link)) }
+            assertEquals("Added 2 downloads to the queue.", vm.state.value.notice)
+            val all = ids.values + several
+            assertEquals(all.map { Phase.Waiting }, phases(all))
+            assertEquals(before.size + all.size, vm.state.value.downloads.size)
+
+            // A tap on Download starts it, whatever the setting says. So does the button for several links.
+            val typed = List(3) { Fixtures.videoId() }
+            instrumentation.runOnMainSync { vm.setUrl(link(typed[0])); vm.start() }
+            instrumentation.runOnMainSync { vm.setUrl(typed.drop(1).joinToString("\n", transform = ::link)); vm.start() }
+            assertEquals(emptyList<Phase>(), phases(typed).filter { it == Phase.Waiting })
+            // With the preview on, the setting changes nothing.
+            val previewed = Fixtures.videoId()
+            instrumentation.runOnMainSync { vm.setPreviewPasted(true); vm.editUrl(link(previewed)) }
+            assertEquals(previewed, vm.state.value.preview?.videoId)
+            instrumentation.runOnMainSync { vm.dismissLinkPreview(); vm.setPreviewPasted(false) }
+
+            instrumentation.runOnMainSync { vm.setQueueLinks(false) }
+            for ((source, id) in ids) {
+                open(source, id)
+                val event = checkNotNull(vm.state.value.queueEvent)
+                assertEquals(QueueChange.STARTED, event.change)
+                assertFalse(Phase.Waiting in phases(listOf(id)))
+            }
+            instrumentation.runOnMainSync { vm.editUrl(several.joinToString("\n", transform = ::link)) }
+            assertEquals("Queued 2 downloads in order.", vm.state.value.notice)
+            assertFalse(Phase.Waiting in phases(several))
+        } finally {
+            waitFor(120_000) { Unit.takeIf { vm.state.value.downloads.all { it.finished || it.phase == Phase.Waiting } } }
+            instrumentation.runOnMainSync { vm.state.value.downloads.filter { it.id !in before }.forEach { vm.remove(it.id) } }
+        }
+    }
+
+    @Test
+    fun allLinkSettingsAreSavedForTheNextStart() = runBlocking<Unit> {
         // A fresh install uses the defaults: shares and search links download at once, pastes open a preview.
         settings.edit().remove(DownloadViewModel.PREVIEW_SHARED).remove(DownloadViewModel.PREVIEW_PASTED)
-            .remove(DownloadViewModel.PREVIEW_SEARCH).commit()
+            .remove(DownloadViewModel.PREVIEW_SEARCH).remove(DownloadViewModel.QUEUE_LINKS).commit()
         var vm = newViewModel()
         assertFalse(vm.state.value.previewShared)
         assertTrue(vm.state.value.previewPasted)
         assertFalse(vm.state.value.previewSearch)
+        assertFalse(vm.state.value.queueLinks)
 
-        instrumentation.runOnMainSync { vm.setPreviewShared(true); vm.setPreviewPasted(false); vm.setPreviewSearch(true) }
+        instrumentation.runOnMainSync {
+            vm.setPreviewShared(true); vm.setPreviewPasted(false); vm.setPreviewSearch(true); vm.setQueueLinks(true)
+        }
         instrumentation.runOnMainSync { store.clear() }
         vm = newViewModel()
         assertTrue(vm.state.value.previewShared)
         assertFalse(vm.state.value.previewPasted)
         assertTrue(vm.state.value.previewSearch)
+        assertTrue(vm.state.value.queueLinks)
     }
 
     private suspend fun newViewModel(): DownloadViewModel {

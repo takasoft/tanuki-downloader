@@ -34,11 +34,22 @@ class DownloadHistoryTest {
     @Test fun recordsSurviveARoundTrip() {
         val detailed = failed.copy(id = "details", source = LinkSource.SEARCH, pageTitle = "Page title", channel = "Channel",
             durationMs = 225_000, sizeBytes = 48_000_000, file = done.file!!.copy(durationMs = 224_870, sizeBytes = 5_200_000))
-        val records = listOf(done, detailed, failed.copy(id = "step", errorStep = FailedStep.CONVERT))
+        val records = listOf(done, detailed, failed.copy(id = "step", errorStep = FailedStep.CONVERT, source = LinkSource.CONVERTED))
         assertEquals(records, DownloadHistory.decode(DownloadHistory.encode(records)))
         val json = JSONObject(DownloadHistory.encode(records))
         assertEquals(DownloadHistory.VERSION, json.getInt("version"))
         assertEquals(3, json.getJSONArray("items").length())
+    }
+
+    /** The saved songs that only get a playlist's name are kept with the entry, also when nothing downloads. */
+    @Test fun songsThatOnlyGetThePlaylistsNameAreKept() {
+        val named = listOf(DownloadSource("https://youtu.be/ccccccccccc", null, position = 2))
+        val some = done.copy(request = DownloadRequest(sources, options, named), namedCount = 1, unnamedCount = 2)
+        val all = done.copy(id = "all", itemCount = 0, savedCount = 0, status = "", request = DownloadRequest(emptyList(), options, named), namedCount = 1)
+        assertEquals(listOf(some, all), DownloadHistory.decode(DownloadHistory.encode(listOf(some, all))))
+        val empty = done.copy(id = "empty", request = DownloadRequest(emptyList(), options))
+        assertEquals(null, DownloadHistory.decode(DownloadHistory.encode(listOf(empty))).single().request)
+        assertFalse("\"named" in DownloadHistory.encode(listOf(done)))
     }
 
     @Test fun waitingAndRunningItemsComeBackInterruptedAndNeverRestart() {
@@ -62,10 +73,26 @@ class DownloadHistoryTest {
         assertTrue(item.finished && item.canRetry && item.canRemove && !item.canCancel)
     }
 
+    @Test fun waitingItemsAndDownloadsThatWifiStartedKeepWaiting() {
+        val waiting = done.copy(id = "waiting", phase = Phase.Waiting, status = "Waiting", heldOn = "4:100", finishedAt = null,
+            savedCount = 1, doneSources = setOf(1))
+        val running = waiting.copy(id = "running", phase = Phase.Downloading, onWifi = true, heldOn = null, failedCount = 1)
+        val cancelling = running.copy(id = "cancelling", phase = Phase.Cancelling)
+        val unusable = waiting.copy(id = "unusable", request = null)
+        val store = DownloadHistoryStore(File(tmp.root, DownloadHistory.FILE_NAME))
+        store.write(listOf(waiting, running, cancelling, unusable))
+        val restored = store.read().associateBy { it.id }
+        assertEquals(waiting, restored.getValue("waiting"))
+        // It may start again on any Wi-Fi, and skips the song that it had saved.
+        assertEquals(waiting.copy(id = "running", heldOn = null), restored.getValue("running"))
+        assertEquals(Phase.Cancelled, restored.getValue("cancelling").phase)
+        assertEquals(Phase.Interrupted, restored.getValue("unusable").phase)
+    }
+
     @Test fun clearFinishedKeepsOnlyWorkInProgress() {
         val items = Phase.entries.map { DownloadItem(it.name, "u", MediaKind.AUDIO, 1, phase = it) }
         val kept = DownloadHistory.clearFinished(items).map { it.phase }
-        assertEquals(listOf(Phase.Queued, Phase.Preparing, Phase.Downloading, Phase.Processing, Phase.Saving,
+        assertEquals(listOf(Phase.Waiting, Phase.Queued, Phase.Preparing, Phase.Downloading, Phase.Processing, Phase.Saving,
             Phase.Cancelling), kept)
     }
 

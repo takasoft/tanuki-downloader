@@ -65,7 +65,7 @@ class PlaylistCompletionTest {
                     server.previewPages(id, "Tone ${index + 1}", "Channel")
                 }
                 ui.pasteLink("https://music.youtube.com/playlist?list=PLcompletion&run=$run")
-                ui.findLabel("Choose playlist items", timeoutMs = 30_000)
+                ui.findLabel("Search songs", timeoutMs = 30_000)
                 ui.click("Download 3")
                 for (id in ids) {
                     ui.waitFor("$id to be saved", timeoutMs = 180_000) { store.findSaved(MediaKind.AUDIO, id).singleOrNull() }

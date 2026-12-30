@@ -31,6 +31,7 @@ class DownloadHistoryDeviceTest {
         val original = file.takeIf { it.isFile }?.readBytes()
         val store = ViewModelStore()
         try {
+            Downloads.forget()
             val seeded = seedRecords()
             DownloadHistoryStore(file).write(seeded)
             val vm = newViewModel(store)
@@ -50,8 +51,7 @@ class DownloadHistoryDeviceTest {
             waitFor { DownloadHistoryStore(file).read().takeIf { it.isEmpty() } }
         } finally {
             instrumentation.runOnMainSync { store.clear() }
-            // A write that had already started finishes on its own thread before the file is put back.
-            Thread.sleep(500)
+            Downloads.forget()
             if (original != null) file.writeBytes(original) else file.delete()
         }
     }

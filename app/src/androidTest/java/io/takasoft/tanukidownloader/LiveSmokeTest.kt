@@ -30,6 +30,15 @@ annotation class LiveNetwork
 @Target(AnnotationTarget.CLASS)
 annotation class SeparateRun
 
+/**
+ * Marks tests that need moving animations: one that measures how quickly the screen reacts, and one whole download
+ * journey. The release gate runs them in their own process, because Compose reads the setting only once. For all
+ * other tests it turns animations off on its emulator, where drawing a moving progress bar slows yt-dlp down a lot.
+ */
+@Retention(AnnotationRetention.RUNTIME)
+@Target(AnnotationTarget.FUNCTION)
+annotation class WithAnimations
+
 /** Opt-in smoke tests against the real YouTube, through the app's own code paths. */
 @LiveNetwork
 @RunWith(AndroidJUnit4::class)

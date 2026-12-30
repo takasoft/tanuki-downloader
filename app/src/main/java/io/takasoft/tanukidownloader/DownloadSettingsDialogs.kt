@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -55,6 +59,58 @@ internal fun ParallelDownloadsDialog(current: Int, onDismiss: () -> Unit, onSele
     )
 }
 
+/** The switch for starting waiting downloads by themselves. It is saved at once, so Done only closes the dialog. */
+@Composable
+internal fun StartOnWifiDialog(enabled: Boolean, onChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.start_on_wifi)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.start_on_wifi_text))
+                PreviewSwitch(stringResource(R.string.start_on_wifi), enabled, onChange, "startOnWifiSetting")
+                Text(stringResource(R.string.start_on_wifi_note), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+/** What links do that open no preview. The choice is saved at once, so Done only closes the dialog. */
+@Composable
+internal fun NewLinksDialog(queueLinks: Boolean, startOnWifi: Boolean, onChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.new_links)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.new_links_text))
+                Column(Modifier.selectableGroup()) {
+                    Choice(stringResource(R.string.download_now), stringResource(R.string.download_now_text), !queueLinks) { onChange(false) }
+                    Choice(stringResource(R.string.add_to_queue), stringResource(
+                        if (startOnWifi) R.string.queue_links_text else R.string.queue_links_text_no_wifi), queueLinks) { onChange(true) }
+                }
+                Text(stringResource(R.string.new_links_note), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+    )
+}
+
+@Composable
+private fun Choice(label: String, description: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onSelect).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, onClick = null)
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            Text(description, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 /**
  * One switch per place a link can come from. Each change is saved at once, like the parallel
  * downloads choice, so Done only closes the dialog. Playlists and Mixes always open their review.
@@ -67,6 +123,7 @@ internal fun LinkPreviewsDialog(
     onPasted: (Boolean) -> Unit,
     search: Boolean,
     onSearch: (Boolean) -> Unit,
+    queueLinks: Boolean,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -74,8 +131,9 @@ internal fun LinkPreviewsDialog(
         title = { Text("Link previews") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("A preview shows the video before you tap Download. With it off, a video starts downloading " +
-                    "right away. Playlists always open their list first.")
+                Text("A preview shows the video before you tap Download. With it off, a video " +
+                    (if (queueLinks) "is added to the queue. " else "starts downloading right away. ") +
+                    "You can change that under New links. Playlists always open their list first.")
                 PreviewSwitch("Shared from other apps", shared, onShared, "previewSharedSetting")
                 PreviewSwitch("Pasted or typed", pasted, onPasted, "previewPastedSetting")
                 PreviewSwitch("\"Use this link\" in search", search, onSearch, "previewSearchSetting")

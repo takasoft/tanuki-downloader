@@ -2,7 +2,6 @@ package io.takasoft.tanukidownloader
 
 import android.content.Intent
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,8 +18,8 @@ class SharedIntentsTest {
 
     @Test
     fun theLinkBoxHintFollowsThePastedLinkSetting() {
-        assertTrue(LinkInput.hint(previewPasted = true).contains("preview"))
-        assertTrue(LinkInput.hint(previewPasted = false).contains("right away"))
-        assertNotEquals(LinkInput.hint(true), LinkInput.hint(false))
+        for (queueLinks in listOf(true, false)) assertTrue("preview" in LinkInput.hint(previewPasted = true, queueLinks))
+        assertTrue("right away" in LinkInput.hint(previewPasted = false, queueLinks = false))
+        assertTrue("added to the queue" in LinkInput.hint(previewPasted = false, queueLinks = true))
     }
 }

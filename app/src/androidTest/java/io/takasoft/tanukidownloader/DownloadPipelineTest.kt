@@ -355,8 +355,9 @@ class DownloadPipelineTest {
         val workDir = File(context.cacheDir, "downloads/probe-${UUID.randomUUID()}").apply { mkdirs() }
         try {
             val log = run(YoutubeDLRequest(AUDIO_CLIP), YtDlpOptions.build(MediaKind.AUDIO, workDir) + ("--verbose" to null))
-            val command = log.lines().firstOrNull { "ffprobe command line:" in it }
-            assertTrue("yt-dlp did not run FFprobe:\n$log", command != null && "libffprobe.so" in command)
+            // Older versions name both programs "ffmpeg" in this line, so only the program itself counts.
+            val commands = log.lines().filter { " command line: " in it }
+            assertTrue("yt-dlp did not run FFprobe:\n$log", commands.any { "libffprobe.so" in it && "-show_streams" in it })
             val output = checkNotNull(OutputFiles.pickResult(workDir)) { "yt-dlp produced no file" }
             assertEquals("m4a", output.extension)
             assertEquals(setOf("audio/mp4a-latm"), trackTypes(output))
@@ -426,7 +427,8 @@ class DownloadPipelineTest {
         """.trimIndent())
 
         assertEquals(listOf("First song", "Item 2", "Nested playlist", "Second song"), playlist.entries.map { it.title })
-        assertEquals(setOf(0, 3), playlist.selected)
-        assertEquals(listOf("https://www.youtube.com/watch?v=bbbbbbbbbbb"), playlist.toggle(0).selectedUrls())
+        assertEquals(setOf(0, 3), playlist.selected(MediaKind.AUDIO))
+        assertEquals(listOf("https://www.youtube.com/watch?v=bbbbbbbbbbb"), playlist.toggle(0, MediaKind.AUDIO)
+            .selectedIndexed(MediaKind.AUDIO).map { it.second.url })
     }
 }

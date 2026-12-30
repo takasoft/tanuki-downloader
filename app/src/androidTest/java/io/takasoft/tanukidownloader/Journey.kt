@@ -1,20 +1,24 @@
 package io.takasoft.tanukidownloader
 
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Bundle
-import android.os.ParcelFileDescriptor
+import android.os.Build
+import android.os.Process
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * What every user journey shares: a [FixtureServer] in place of YouTube, a start without remembered
@@ -41,6 +45,8 @@ abstract class Journey {
     @Before
     fun setUp() {
         work.mkdirs()
+        // The question would cover the app the first time a download waits. One test refuses it on purpose.
+        grantNotifications()
         // Each journey starts like a fresh install: no remembered choices or history.
         finishActivities()
         remembered.clear()
@@ -113,8 +119,14 @@ abstract class Journey {
         ui.findLabel("Paste a link or type words to search")
     }
 
-    /** Closes every app screen and waits until they are destroyed, so their view models have stopped saving. */
+    /** Closes the app like a stop by Android would, so the next [launch] reads the saved queue again. */
     protected fun finishActivities() {
+        closeScreens()
+        runBlocking { Downloads.forget() }
+    }
+
+    /** Closes every app screen and waits until they are destroyed. The app itself stays, with its downloads. */
+    protected fun closeScreens() {
         val monitor = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
         val open = androidx.test.runner.lifecycle.Stage.entries.filter { it != androidx.test.runner.lifecycle.Stage.DESTROYED }
         fun alive(): List<android.app.Activity> {
@@ -126,19 +138,94 @@ abstract class Journey {
         ui.waitFor("the app's screens to close") { if (alive().isEmpty()) Unit else null }
     }
 
-    protected fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().decodeToString() }
+    protected fun shell(command: String): String = ui.shell(command)
 
     /** Waits for one of the app's short messages. Android draws them outside the app, and test images not at all. */
     protected fun awaitToast(text: String) {
-        ui.waitFor("the message \"$text\"") { Unit.takeIf { text in shell("dumpsys notification") } }
+        ui.waitFor("the message \"$text\"") {
+            val shown = shell("dumpsys notification")
+            // Android 10 lists only which app shows a message, not its text.
+            Unit.takeIf { if (Build.VERSION.SDK_INT >= 30) text in shown
+                else shown.lines().any { "ToastRecord" in it && context.packageName in it } }
+        }
     }
 
     protected fun share(text: String) {
         context.startActivity(Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    // ---- players
+
+    /**
+     * Answers Android's own question about which app to use. The first time it lists every player. Later
+     * the one used last is already chosen in the title, and only the others are listed.
+     */
+    protected fun pickPlayer(label: String, button: String) {
+        fun listed(name: String) = ui.nodes().firstOrNull { it.text?.toString() == name }
+        ui.waitFor("Android to ask which player to use") {
+            Unit.takeIf { ui.exists("Just once") && ui.exists("Always") && PLAYERS.any { listed(it) != null } }
+        }
+        listed(label)?.let { node ->
+            val entry = generateSequence(node) { it.parent }.first { it.isClickable }
+            assertTrue("Could not choose $label", entry.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        ui.click(button)
+    }
+
+    /** Checks what the stand-in player reported about [saved], then goes back to the app. */
+    protected fun checkHandedOver(saved: MediaStoreSaver.Saved, action: String, player: String) {
+        val text = ui.waitFor("the player's report") {
+            ui.nodes().firstNotNullOfOrNull { node ->
+                node.text?.toString()?.takeIf { it.startsWith("stand-in=") && it.endsWith("\nend") }
+            }
+        }
+        val facts = text.lines().filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+        assertNull(text, facts["failed"])
+        assertEquals(text, player, facts["stand-in"])
+        assertNotEquals("the player must be another app", Process.myUid().toString(), facts["uid"])
+        assertEquals(text, action, facts["action"])
+        assertEquals(text, if (saved.kind == MediaKind.AUDIO) "audio/mp4" else "video/mp4", facts["type"])
+        assertEquals(text, facts["type"], facts["resolved"])
+        assertEquals(text, saved.displayName, facts["name"])
+        val bytes = copyOf(saved).readBytes()
+        val half = bytes.size / 2
+        assertEquals(text, bytes.size.toString(), facts["size"])
+        assertEquals(text, sha256(bytes.copyOfRange(half, bytes.size)), facts["second half"])
+        assertEquals(text, sha256(bytes.copyOfRange(0, half)), facts["first half"])
+        assertTrue(text, (facts["duration"]?.toLongOrNull() ?: 0) > 1_000)
+        assertEquals(text, "no", facts["writable"])
+        ui.pressBack()
+        ui.findLabel(context.getString(R.string.app_menu))
+    }
+
+    /** Makes Android forget an "Always" answer for the stand-in players. No other app's choice is changed. */
+    protected fun forgetPlayers() {
+        shell("pm clear-package-preferred-activities ${instrumentation.context.packageName}")
+    }
+
+    // ---- files
+
+    protected fun copyOf(saved: MediaStoreSaver.Saved): File =
+        File(work, "copy.${saved.displayName.substringAfterLast('.')}").apply {
+            context.contentResolver.openInputStream(saved.uri)!!.use { input -> outputStream().use { input.copyTo(it) } }
+        }
+
+    protected fun sha256(bytes: ByteArray) =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    protected companion object {
+        val PLAYERS = listOf("Test player A", "Test player B")
+        const val FIRST_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer"
+        const val SECOND_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer\$Second"
+    }
+}
+
+/** Allows notifications, which Android only asks about since version 13. */
+internal fun grantNotifications() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
 }
 
 /** The folders of downloads that are running, or were cut off. */
@@ -149,13 +236,12 @@ internal fun workFolders(): List<File> =
 internal fun assertNothingLeftBehind() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     assertEquals("working folders", emptyList<File>(), workFolders())
-    val query = Bundle().apply {
-        putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
-        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
-        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(context.packageName))
-    }
-    context.contentResolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-        arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), query, null)!!.use { rows ->
+    // Android 10 doesn't know the newer query argument for this and would count every file.
+    @Suppress("DEPRECATION")
+    val all = MediaStore.setIncludePending(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+    context.contentResolver.query(all, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+        "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 1",
+        arrayOf(context.packageName), null)!!.use { rows ->
         assertEquals("unfinished files in shared storage", 0, rows.count)
     }
     // Android shows an app only its own processes, which include the ones it started.
@@ -177,11 +263,13 @@ internal class RememberedState(private val context: Context) {
     private val savedHistory = history.takeIf { it.isFile }?.readBytes()
 
     fun clear() {
+        runBlocking { Downloads.forget() }
         names.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         history.delete()
     }
 
     fun restore() {
+        runBlocking { Downloads.forget() }
         for ((name, values) in saved) {
             val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
             for ((key, value) in values) {

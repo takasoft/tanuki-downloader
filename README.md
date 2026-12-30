@@ -16,11 +16,12 @@ These were made from generated test media, not real songs or videos.
 <p>
 <img src="docs/screenshots/main.png" alt="The main screen with a link box and download options" width="200">
 <img src="docs/screenshots/preview.png" alt="A link preview before downloading" width="200">
-<img src="docs/screenshots/playlist.png" alt="Choosing which playlist items to download" width="200">
+<img src="docs/screenshots/playlist.png" alt="A playlist's page with its songs, their pictures and lengths, and which ones are already saved" width="200">
 </p>
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
 <img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
+<img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
 <img src="docs/screenshots/link-previews.png" alt="The link preview settings" width="200">
 </p>
 
@@ -30,23 +31,39 @@ These were made from generated test media, not real songs or videos.
   to search YouTube in your browser and bring a link back.
 - **Link previews.** See the title and thumbnail before you download. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
-  search.
-- **Playlists and Mixes.** Review the items, pick the ones you want, and edit each one's title,
-  artist, and album before downloading.
+  search. Links without a preview start downloading right away. With **New links** in the menu set to
+  **Add to queue**, they wait instead, like the ones you add with the button below.
+- **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
+  length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
+  format, and edit each song's title, artist, and album before downloading. Songs you already have in
+  that format are marked and aren't downloaded again. They only get the playlist's name (see
+  [Playlist tags](#playlist-tags)). A search only hides songs, so the ones you picked stay
+  picked. Private and deleted videos are listed but can't be picked. File sizes aren't shown, because
+  YouTube would have to be asked about every song separately.
 - **Video or audio.** Video is saved as MP4 at Auto, 480p, 720p, or 1080p. Audio is saved as
   M4A, with the thumbnail embedded as cover art. If the cover art can't be fetched, the
   download still finishes without it.
+- **Convert to audio.** A finished video can also be saved as an M4A song in your music folder. The
+  video stays as it is, and nothing is downloaded again, so this works offline too. AAC sound is
+  copied without any loss, and other sound is converted to AAC. The song gets the video's title,
+  artist, album, and playlists, and its thumbnail as cover art, or a picture from the video without
+  a connection. A song that is already saved is kept, unless **Overwrite existing files** is on. A
+  playlist entry converts all its videos.
 - **Tags.** Title, artist, and album are filled in from the source when possible, and you can
   change them before downloading. Items from a playlist also record the playlist name (see
   [Playlist tags](#playlist-tags)).
 - **Download queue.** Up to four downloads run at the same time (three by default), and new
   ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
-  length, file size, format, and where its link came from: shared, pasted, or picked in search.
+  length, file size, format, and where it came from: a shared or pasted link, search, or a video.
   Tap an entry for the file name, folder, and link.
+- **Add to queue.** Next to Download, on a link's preview, a playlist's page, and for several links at
+  once. It adds the download without starting it. Tap Start on one, or Start all. With **Start on
+  Wi-Fi** in the menu, which is on by default, waiting downloads also start when your phone connects to
+  Wi-Fi, even while the app is closed (see [Waiting for Wi-Fi](#waiting-for-wi-fi)).
 - **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
   in another app. With several players installed, Android asks which one to use and can remember
-  your choice. Downloads that
-  stopped when the app closed show as Interrupted and can be retried.
+  your choice. Downloads that you started and that stopped because Android closed the app show as
+  Interrupted and can be retried. Waiting ones keep waiting.
 - **Save folders.** Video goes to `Download/TanukiDownloader` and audio to
   `Music/TanukiDownloader` by default. You can change both.
 - **Clear errors.** Failures say what went wrong in plain words. Copy error details puts the
@@ -57,6 +74,35 @@ These were made from generated test media, not real songs or videos.
   in Android's backup. The downloaded files themselves are not part of the app backup.
 
 The app needs Android 10 or newer on a 64-bit ARM or x86 device.
+
+## Waiting for Wi-Fi
+
+Downloads added with **Add to queue** start when your phone connects to Wi-Fi. They survive closing the
+app, app updates, and restarts of the phone. The same goes for links that **New links** adds by itself.
+Download itself still starts right away, on any network.
+
+- **A new connection counts.** If your phone is already on Wi-Fi when you add a download, that connection
+  doesn't start it. Coming back to the same Wi-Fi later does, and so does Wi-Fi after a restart of the phone.
+- **Unmetered Wi-Fi only.** Wi-Fi that Android treats as metered, such as another phone's hotspot, doesn't
+  count, because it uses up mobile data. You can change this for each network in Android's Wi-Fi settings.
+  A VPN makes no difference: the Wi-Fi below it counts. Mobile data and cables never start a download.
+- **When Wi-Fi is lost,** downloads that Wi-Fi started stop, wait again, and later go on with the part
+  they already have. Downloads that you started yourself keep going on any network.
+- **A notification** shows the progress and has a Cancel button. A tap opens the queue. The app asks for
+  the notification permission when the first download waits for Wi-Fi, and works the same without it.
+
+How long Android lets the app download while it is closed depends on the version:
+
+| Android | While the app is closed |
+| --- | --- |
+| 14 and newer | Hours at a time. About 10 minutes at a time after a restart of the phone, or if you added the download on Wi-Fi and come back to Wi-Fi soon after leaving it |
+| 12 and 13 | No limit. If the phone's version of Android doesn't allow that, about 10 minutes at a time |
+| 10 and 11 | No limit |
+
+A download that is cut off by such a limit waits and goes on soon after, from where it stopped. Android decides when to
+start the app, so it can take a while in battery saver or if you rarely use the app. If a phone has no
+mobile data and you added a download on Wi-Fi, it can take up to about an hour until the app notices a
+new connection. After **Force stop** in Android's settings nothing starts until you open the app again.
 
 ## Permitted use
 
@@ -70,6 +116,20 @@ an error.
 Tanuki Downloader is not affiliated with, endorsed by, or sponsored by YouTube or Google.
 YouTube is a trademark of Google LLC.
 
+## Permissions
+
+| Permission | Why |
+| --- | --- |
+| Internet | Downloads, previews, and yt-dlp updates |
+| View network connections | To notice Wi-Fi |
+| Run at startup | Waiting downloads and the daily yt-dlp check go on after a restart |
+| Run user-initiated data transfer jobs | Long downloads on Wi-Fi while the app is closed, on Android 14 and newer |
+| Run foreground service | The same on Android 13 and older |
+| Prevent phone from sleeping | Used by Android's WorkManager library for the daily yt-dlp check |
+| Notifications | Progress of downloads that Wi-Fi started. Optional, on Android 13 and newer |
+
+The app needs no storage permission, because Android lets it save into the shared folders and open its own files.
+
 ## Privacy
 
 There is no account, no analytics, no ads, and no tracking. The app keeps its settings and
@@ -80,7 +140,7 @@ The app contacts these servers, and only for these reasons:
 | Server | Why |
 | --- | --- |
 | `www.youtube.com` | Link previews (through YouTube's public oEmbed page), and the video, playlist, and Mix pages that yt-dlp reads to download |
-| `i.ytimg.com` | Thumbnails for previews, cover art, and entries in the download queue. A finished entry uses the picture in its own file, and only asks this server when the file has none or is gone |
+| `i.ytimg.com` | Thumbnails for previews, cover art, entries in the download queue, and a playlist's page. The page asks for its cover and for the songs that are on screen, not for the whole list. Finished entries and saved songs use the picture in their own file, and only ask this server when the file has none or is gone |
 | YouTube's media servers | The video and audio files you download |
 | `api.github.com` and GitHub release downloads | Automatic yt-dlp updates, described below |
 
@@ -124,8 +184,12 @@ The format is:
 The playlist name never goes into the album tag, and the position never goes into the track
 number. Those stay free for the real album.
 
-If you download a second playlist that contains a song you already saved, the app adds the new
-playlist's line to the existing file instead of downloading it again. It builds an updated copy
+When you download a playlist, the songs in it that you already have in that format get its line too, and
+aren't downloaded again. If you have all of them, the button says **Add playlist name**. With **Add to
+queue**, that happens when the download starts. To download a saved song again, turn on **Overwrite existing
+files** before you open the playlist, and check the song there.
+
+To add a line to a saved file, the app builds an updated copy
 with the new tag, keeping every other tag and the cover art, and checks that copy before writing
 it over the file. A backup of the original is kept until the new content has been written and
 read back. If writing fails, the original is put back right away. If the app is killed or the

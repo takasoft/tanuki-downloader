@@ -54,6 +54,7 @@ class PersistenceAcrossInstallTest {
                 vm.setPreviewShared(true)
                 vm.setPreviewPasted(false)
                 vm.setPreviewSearch(true)
+                vm.setQueueLinks(true)
             }
         }
         DownloadHistoryStore(File(context.filesDir, DownloadHistory.FILE_NAME))
@@ -69,10 +70,11 @@ class PersistenceAcrossInstallTest {
             assertEquals(VideoQuality.P480, state.videoQuality)
             assertEquals(2, state.parallelDownloads)
             assertEquals(FOLDERS, state.folders)
-            // All three link preview settings are the opposite of their defaults, so a lost value shows up.
+            // The link settings are the opposite of their defaults, so a lost value shows up.
             assertEquals(true, state.previewShared)
             assertEquals(false, state.previewPasted)
             assertEquals(true, state.previewSearch)
+            assertEquals(true, state.queueLinks)
             val byId = state.downloads.associateBy { it.id }
             val done = byId.getValue(DownloadHistoryDeviceTest.DONE_ID)
             assertEquals("History test song", done.title)
@@ -116,6 +118,7 @@ class PersistenceAcrossInstallTest {
                 vm.setPreviewShared(DownloadViewModel.DEFAULT_PREVIEW_SHARED)
                 vm.setPreviewPasted(DownloadViewModel.DEFAULT_PREVIEW_PASTED)
                 vm.setPreviewSearch(DownloadViewModel.DEFAULT_PREVIEW_SEARCH)
+                vm.setQueueLinks(DownloadViewModel.DEFAULT_QUEUE_LINKS)
                 vm.remove(DownloadHistoryDeviceTest.DONE_ID)
                 vm.remove(DownloadHistoryDeviceTest.RUNNING_ID)
                 vm.remove(KEPT_ID)
@@ -137,8 +140,8 @@ class PersistenceAcrossInstallTest {
             block(checkNotNull(vm))
         } finally {
             instrumentation.runOnMainSync { store.clear() }
-            // Lets a history write that already started finish before anything else touches the file.
-            Thread.sleep(500)
+            // Nothing else may write the history while the test does.
+            Downloads.forget()
         }
     }
 

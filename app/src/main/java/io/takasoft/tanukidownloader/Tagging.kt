@@ -35,6 +35,12 @@ object PlaylistGrouping {
     /** The playlist name of one line: everything before its last ` #<digits>`. */
     fun nameOf(line: String): String = line.replace(positionSuffix, "")
 
+    /** The playlists in a grouping tag. A line that doesn't have the format above is left out. */
+    fun memberships(tag: String?): List<PlaylistMembership> = lines(tag).mapNotNull { line ->
+        val position = positionSuffix.find(line)?.value?.drop(2)?.toIntOrNull()?.takeIf { it >= 1 }
+        position?.let { PlaylistMembership(nameOf(line), it) }
+    }
+
     /** The grouping tag for a new download, or null when it isn't from a playlist. */
     fun tagFor(membership: PlaylistMembership?): String? = membership?.let(::line)
 
@@ -144,4 +150,45 @@ object TagCommands {
         if (cover != null) addAll(listOf("-disposition:v:0", "attached_pic"))
         add(output.absolutePath)
     }
+}
+
+/**
+ * A song's title and artist, guessed the way an audio download gets them. YouTube has no separate
+ * artist for most videos, so `Artist - Title` in the page title is split.
+ */
+internal object SongNames {
+    /**
+     * Matches `Artist - Title`, leaving out an ending such as `(Official Video)`. yt-dlp needs the two
+     * groups named, which [artist] and [title] add. Kotlin uses them as groups 1 and 2.
+     */
+    fun pattern(artist: String = "", title: String = ""): String =
+        """(?i)^(${artist}\S.*?)[ \t]+[-\u2013\u2014][ \t]+(${title}\S.*?)(?:\s+[\[(](?:official (?:music )?video|official audio|lyric video)[\])])?\s*$"""
+
+    private val artistAndTitle = Regex(pattern())
+    private val topic = Regex("""^(\S.*?)\s+-\s+Topic\s*$""")
+
+    /**
+     * The tags for a song made from a saved video. [tags] are the video's own and [videoName] is its file
+     * name. The user's edits in [source] always win.
+     *
+     * A page title is only split when it is one: yt-dlp also writes real song titles, such as
+     * `Song - Remastered`, when YouTube knows them. Those come with an album, or differ from the page
+     * title, which the file is named after.
+     */
+    fun edits(tags: Map<String, String>, videoName: String, source: DownloadSource, grouping: String?): TagEdits {
+        val title = tags["title"]
+        val named = letters(videoName.substringBeforeLast(" ["))
+        val pageTitle = title?.takeIf { named.isNotEmpty() && letters(it).startsWith(named) }
+        val songKnown = source.title != null || tags["album"] != null && source.album == null
+        val guess = if (songKnown || pageTitle == null) null else artistAndTitle.find(pageTitle)?.groupValues
+        return TagEdits(
+            title = source.title ?: guess?.get(2),
+            artist = source.artist ?: guess?.get(1) ?: tags["artist"]?.let { topic.find(it)?.groupValues?.get(1) },
+            album = source.album,
+            grouping = grouping,
+        )
+    }
+
+    /** File names replace some characters and cut long titles, so only letters and digits are compared. */
+    private fun letters(text: String) = text.filter(Char::isLetterOrDigit).lowercase()
 }

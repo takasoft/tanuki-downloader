@@ -2,8 +2,6 @@ package io.takasoft.tanukidownloader
 
 import android.content.Context
 import android.net.Uri
-import android.system.ErrnoException
-import android.system.Os
 import android.util.Log
 import java.io.File
 import java.io.FileNotFoundException
@@ -17,9 +15,10 @@ import java.util.concurrent.TimeUnit
  * Writes tags into downloads with the FFmpeg that youtubedl-android bundles. Every step copies the
  * streams without re-encoding into a new file, so a failed step leaves the input untouched.
  *
- * Call these inside [YtDlpRuntime.use] after [YtDlpRuntime.initFfmpeg], which unpacks FFmpeg on first run.
+ * Call these after [YtDlpRuntime.initFfmpeg] or [YtDlpRuntime.prepareFfmpeg], which unpack FFmpeg on first run.
  */
-internal class TagWriter(private val context: Context, private val timeoutMs: Long = TimeUnit.MINUTES.toMillis(5)) {
+internal class TagWriter(private val context: Context, timeoutMs: Long = TimeUnit.MINUTES.toMillis(5)) {
+    private val ffmpeg = BundledFfmpeg(context, timeoutMs)
     private val rewriter = SavedFileRewriter(context)
 
     /**
@@ -124,59 +123,9 @@ internal class TagWriter(private val context: Context, private val timeoutMs: Lo
         false
     }
 
-    /**
-     * Runs FFmpeg and reports whether it succeeded. A run that takes longer than [timeoutMs] is killed
-     * and counts as failed. Cancelling the download interrupts the wait, which kills it too. Its output
-     * goes to a file rather than a pipe, because reading a pipe would block until FFmpeg exits and
-     * ignore both.
-     */
-    private fun run(arguments: List<String>, work: File): Boolean {
-        val log = File(work, "ffmpeg-${UUID.randomUUID()}.log")
-        val process = bundledFfmpeg(context, work, TestHooks.ffmpegArguments?.invoke(arguments) ?: arguments)
-            .redirectErrorStream(true).redirectOutput(log).start()
-        try {
-            if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-                Log.w(TAG, "FFmpeg took longer than $timeoutMs ms, stopping it")
-                return false
-            }
-            val ok = process.exitValue() == 0
-            if (!ok) Log.w(TAG, "FFmpeg failed: ${log.readText().takeLast(2000)}")
-            return ok
-        } finally {
-            if (process.isAlive) kill(process, log)
-            log.delete()
-        }
-    }
+    private fun run(arguments: List<String>, work: File): Boolean = ffmpeg.run(arguments, work).ok
 
-    /**
-     * Ends [process] with SIGKILL. Android's own destroyForcibly() sends only SIGTERM, which a stuck
-     * FFmpeg can ignore, and Android has no public way to ask a [Process] for its ID. The process is
-     * found by its output instead, because each run writes to its own [log].
-     */
-    private fun kill(process: Process, log: File) {
-        for (id in File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }) {
-            val output = try {
-                Os.readlink("/proc/$id/fd/1")
-            } catch (_: ErrnoException) {
-                continue // Already gone, or not this app's process.
-            }
-            if (output.substringAfterLast('/') == log.name) android.os.Process.sendSignal(id, android.os.Process.SIGNAL_KILL)
-        }
-        process.destroy()
-        if (!process.waitFor(5, TimeUnit.SECONDS)) Log.e(TAG, "FFmpeg is still running after SIGKILL")
-    }
-
-    companion object {
-        private const val TAG = "TagWriter"
-
-        // youtubedl-android extracts FFmpeg's libraries separately from the executable.
-        fun bundledFfmpeg(context: Context, work: File, arguments: List<String>): ProcessBuilder {
-            val binary = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-            val packages = File(context.noBackupFilesDir, "youtubedl-android/packages")
-            return ProcessBuilder(listOf(binary.absolutePath) + arguments).apply {
-                environment()["LD_LIBRARY_PATH"] = "${File(packages, "ffmpeg/usr/lib")}:${File(packages, "python/usr/lib")}"
-                environment()["TMPDIR"] = work.absolutePath
-            }
-        }
+    private companion object {
+        const val TAG = "TagWriter"
     }
 }

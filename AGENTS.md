@@ -11,21 +11,29 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - Build: `./gradlew assembleDebug`
 - Unit tests and lint: `./gradlew lintDebug testDebugUnitTest`
 - Release gate (all offline device tests, on the project's own emulator):
-  `python scripts/release_gate.py`. For quick work, add
-  `--tests <ClassName> --debug --keep-emulator`. Setup and options are in
+  `python scripts/release_gate.py`. For quick work, add `--tests <ClassName> --keep-emulator`, and
+  run it with `--stop-emulator` when you are done. Setup and options are in
   [CONTRIBUTING.md](CONTRIBUTING.md#release-gate).
 - Release build: `./gradlew "-Ptanuki.release=true" assembleRelease`
 
 ## Where things are
 
-- `DownloadViewModel.kt`: the queue, previews, playlists, and each download from start to save.
+- `Downloads.kt`: the queue and each download from start to save. There is one for the whole app, shared by the
+  screen and the background work. `DownloadViewModel.kt`: the link box, previews, playlists, and settings.
+- `WifiStart.kt`: starts waiting downloads on Wi-Fi. Its comments say which Android job does what and which limits
+  apply. `DownloadNotification.kt` shows their progress.
+- `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
+  checked, and packs the page for Android to keep while the app is in the background.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
   runs the daily automatic yt-dlp update.
 - `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs
   them, including adding a playlist line to a file that is already saved. `SavedFileRewriter.kt`
   writes that file so a kill or power loss can be undone on the next start.
+- `AudioConverter.kt` makes a song from a saved video. `BundledFfmpeg.kt` runs FFmpeg and FFprobe for
+  it and for the tag steps, and stops them.
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
-- `DownloadHistory.kt`: the saved download list, restored as Interrupted after the app stops.
+- `DownloadHistory.kt`: the saved download list. After the app stops, running items come back as Interrupted
+  and waiting ones keep waiting.
 - `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, and
   `EntryThumbnails.kt` loads its picture, from the saved file first.
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
@@ -46,6 +54,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - No binaries in the repo except the Gradle wrapper jar, and no real media in tests or
   screenshots.
 - A plain checkout must build without any signing key.
-- The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand.
+- The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand. Only the
+  release gate may repeat the time of its last test build, and Gradle refuses that in any other build.
 - The full gate must pass on the exact commit being released. Investigate a failure instead of
   running it again for a pass. New user-facing features need a journey test.

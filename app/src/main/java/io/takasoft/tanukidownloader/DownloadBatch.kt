@@ -8,15 +8,25 @@ package io.takasoft.tanukidownloader
  * once would need a separate selection step. Each rejected, duplicate, or playlist link gets its
  * own notice so nothing disappears silently.
  */
-data class BatchPlan(val urls: List<String>, val notices: List<String>) {
-    val summary: String
-        get() = buildString {
-            append(if (urls.isEmpty()) "Nothing was queued." else "Queued ${urls.size} download${if (urls.size == 1) "" else "s"} in order.")
+data class BatchPlan(val urls: List<String>, val notices: List<String>, /** Video IDs that only waited until now. */ val started: List<String> = emptyList()) {
+    val summary: String get() = summary(wait = false)
+
+    /** What happened to the links. With [wait], they were added to the queue without starting. */
+    fun summary(wait: Boolean): String {
+        val count = urls.size + started.size
+        val downloads = "$count download${if (count == 1) "" else "s"}"
+        return buildString {
+            append(when {
+                count == 0 -> "Nothing was queued."
+                wait -> "Added $downloads to the queue."
+                else -> "Queued $downloads in order."
+            })
             if (notices.isNotEmpty()) {
                 append(" Skipped ${notices.size}:")
                 notices.forEach { append("\n• ").append(it) }
             }
         }
+    }
 }
 
 object DownloadBatch {
@@ -26,9 +36,10 @@ object DownloadBatch {
     /**
      * Keeps valid single-video links in input order. [alreadyQueued] holds video IDs that are
      * waiting or downloading in the same format, so pasting the same list twice does not queue
-     * duplicates.
+     * duplicates. Links to videos in [waiting] start the entries that they already have.
      */
-    fun plan(text: String?, alreadyQueued: Set<String> = emptySet()): BatchPlan {
+    fun plan(text: String?, alreadyQueued: Set<String> = emptySet(), waiting: Set<String> = emptySet()): BatchPlan {
+        val started = mutableListOf<String>()
         val urls = mutableListOf<String>()
         val notices = mutableListOf<String>()
         val seen = mutableSetOf<String>()
@@ -41,6 +52,7 @@ object DownloadBatch {
                         val id = checkNotNull(LinkParser.videoId(link.url))
                         when {
                             !seen.add(id) -> notices += "${link.url}: Duplicate of an earlier link."
+                            id in waiting -> started += id
                             id in alreadyQueued -> notices += "${link.url}: Already in the queue."
                             else -> urls += link.url
                         }
@@ -48,6 +60,6 @@ object DownloadBatch {
                 }
             }
         }
-        return BatchPlan(urls, notices)
+        return BatchPlan(urls, notices, started)
     }
 }

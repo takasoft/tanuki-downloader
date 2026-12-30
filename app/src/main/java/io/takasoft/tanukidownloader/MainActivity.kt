@@ -2,33 +2,37 @@ package io.takasoft.tanukidownloader
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -36,9 +40,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -63,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -79,6 +82,7 @@ import androidx.lifecycle.lifecycleScope
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -87,6 +91,9 @@ private const val TAG = "TanukiDownloader"
 class MainActivity : ComponentActivity() {
     private val vm: DownloadViewModel by viewModels()
     private val sharedLinkCount = MutableStateFlow(0)
+    /** Counts taps on the progress notification. */
+    private val queueRequests = MutableStateFlow(0)
+    private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
     private var updatingYtDlp by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,60 +121,124 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    LaunchedEffect(Unit) {
+                        var seen = 0
+                        queueRequests.collect {
+                            if (it != seen) {
+                                seen = it
+                                // The saved queue is still being read when the tap also started the app.
+                                val newest = vm.state.first { state -> state.downloads.isNotEmpty() }.downloads
+                                downloadScroll.showEntry(newest, (newest.lastOrNull { item -> !item.finished } ?: newest.last()).id)
+                            }
+                        }
+                    }
+                    val waitsForWifi = state.startOnWifi && state.downloads.any { it.phase == Phase.Waiting }
+                    LaunchedEffect(waitsForWifi) { if (waitsForWifi) askForNotifications() }
                     LaunchedEffect(state.queueEvent) {
                         val event = state.queueEvent ?: return@LaunchedEffect
-                        if (event.alreadyQueued) toast(getString(R.string.already_queued))
+                        when {
+                            event.alreadyQueued -> toast(getString(R.string.already_queued))
+                            event.change == QueueChange.ADDED -> toast(getString(R.string.added_to_queue))
+                            event.change == QueueChange.STARTED -> toast(getString(R.string.waiting_started))
+                        }
                         // A pasted link was entered at the link box, so the screen stays there for the next one.
                         if (event.source != LinkSource.PASTED) downloadScroll.showEntry(state.downloads, event.itemId)
                         vm.queueEventShown(event)
                     }
-                    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                        AppBar(
-                            state.folders, onFoldersSaved = vm::setFolders,
-                            parallelDownloads = state.parallelDownloads,
-                            onParallelDownloads = vm::setParallelDownloads,
-                            previewShared = state.previewShared,
-                            onPreviewShared = vm::setPreviewShared,
-                            previewPasted = state.previewPasted,
-                            onPreviewPasted = vm::setPreviewPasted,
-                            previewSearch = state.previewSearch,
-                            onPreviewSearch = vm::setPreviewSearch,
+                    val playlist = state.playlist
+                    // Keeps the main screen's own state, such as opened entries, while the page covers it.
+                    val screens = rememberSaveableStateHolder()
+                    if (playlist != null) {
+                        PlaylistPage(
+                            playlist = playlist,
+                            kind = state.kind,
+                            quality = state.videoQuality,
+                            liveQuery = { vm.state.value.playlist?.query.orEmpty() },
+                            onQuery = vm::setPlaylistQuery,
+                            onToggle = vm::togglePlaylistEntry,
+                            onToggleShown = vm::toggleShownPlaylistEntries,
+                            onNewOnly = vm::selectNewPlaylistEntries,
+                            onTags = vm::setPlaylistTags,
+                            onKind = vm::setKind,
+                            onQuality = vm::setVideoQuality,
+                            onClose = vm::dismissPlaylist,
+                            onDownload = { vm.downloadPlaylistSelection() },
+                            onAddToQueue = { vm.downloadPlaylistSelection(wait = true) },
                         )
-                        Box(Modifier.weight(1f)) {
-                            DownloaderScreen(
-                                state = state,
-                                live = { vm.state.value },
-                                scroll = downloadScroll,
-                                onUrlChange = vm::editUrl,
-                                onSearch = ::searchYouTube,
-                                onKind = vm::setKind,
-                                onVideoQuality = vm::setVideoQuality,
-                                onTitle = vm::setTitle,
-                                onArtist = vm::setArtist,
-                                onAlbum = vm::setAlbum,
-                                onDownload = vm::start,
-                                onCancelDownload = vm::cancel,
-                                onRemoveDownload = vm::remove,
-                                onCancelPreview = vm::cancelPreview,
-                                onClearFinished = vm::clearFinished,
-                                onPlay = ::playSaved,
-                                onShare = ::shareSaved,
-                                onOverwrite = vm::setOverwrite,
-                                onPlaylistToggle = vm::togglePlaylistEntry,
-                                onPlaylistToggleAll = vm::toggleAllPlaylistEntries,
-                                onPlaylistTags = vm::setPlaylistTags,
-                                onPlaylistDismiss = vm::dismissPlaylist,
-                                onPlaylistDownload = vm::downloadPlaylistSelection,
-                                onRetryDownload = vm::retry,
-                                onDownloadPreview = vm::downloadPreview,
-                                onDismissLinkPreview = vm::dismissLinkPreview,
-                                errorReport = vm::errorReport,
+                    } else screens.SaveableStateProvider("main") {
+                        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            AppBar(
+                                state.folders, onFoldersSaved = vm::setFolders,
+                                parallelDownloads = state.parallelDownloads,
+                                onParallelDownloads = vm::setParallelDownloads,
+                                previewShared = state.previewShared,
+                                onPreviewShared = vm::setPreviewShared,
+                                previewPasted = state.previewPasted,
+                                onPreviewPasted = vm::setPreviewPasted,
+                                previewSearch = state.previewSearch,
+                                onPreviewSearch = vm::setPreviewSearch,
+                                queueLinks = state.queueLinks,
+                                onQueueLinks = vm::setQueueLinks,
+                                startOnWifi = state.startOnWifi,
+                                onStartOnWifi = vm::setStartOnWifi,
                             )
+                            Box(Modifier.weight(1f)) {
+                                DownloaderScreen(
+                                    state = state,
+                                    live = { vm.state.value },
+                                    scroll = downloadScroll,
+                                    onUrlChange = vm::editUrl,
+                                    onSearch = ::searchYouTube,
+                                    onKind = vm::setKind,
+                                    onVideoQuality = vm::setVideoQuality,
+                                    onTitle = vm::setTitle,
+                                    onArtist = vm::setArtist,
+                                    onAlbum = vm::setAlbum,
+                                    onDownload = vm::start,
+                                    onAddToQueue = vm::addToQueue,
+                                    onStartWaiting = vm::startWaiting,
+                                    onStartAll = vm::startAllWaiting,
+                                    onCancelDownload = vm::cancel,
+                                    onRemoveDownload = vm::remove,
+                                    onCancelPreview = vm::cancelPreview,
+                                    onClearFinished = vm::clearFinished,
+                                    onPlay = ::playSaved,
+                                    onShare = ::shareSaved,
+                                    onOverwrite = vm::setOverwrite,
+                                    onRetryDownload = vm::retry,
+                                    onConvert = vm::convertToAudio,
+                                    onDownloadPreview = vm::downloadPreview,
+                                    onDismissLinkPreview = vm::dismissLinkPreview,
+                                    errorReport = vm::errorReport,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Downloads.get(this).wifi.visible = true
+    }
+
+    override fun onStop() {
+        Downloads.get(this).wifi.visible = false
+        super.onStop()
+    }
+
+    /**
+     * Asks for the progress notification once, when the first download waits for Wi-Fi. Everything works without
+     * it too, so a refusal is final here. Android's own settings can still turn it on.
+     */
+    private fun askForNotifications() {
+        val asked = getSharedPreferences("notifications", MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT < 33 || asked.getBoolean(ASKED, false) ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        asked.edit().putBoolean(ASKED, true).apply()
+        askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -187,14 +258,22 @@ class MainActivity : ComponentActivity() {
         onPreviewPasted: (Boolean) -> Unit,
         previewSearch: Boolean,
         onPreviewSearch: (Boolean) -> Unit,
+        queueLinks: Boolean,
+        onQueueLinks: (Boolean) -> Unit,
+        startOnWifi: Boolean,
+        onStartOnWifi: (Boolean) -> Unit,
     ) {
         var showMenu by remember { mutableStateOf(false) }
         var showFolders by rememberSaveable { mutableStateOf(false) }
         var showParallel by rememberSaveable { mutableStateOf(false) }
         var showPreviews by rememberSaveable { mutableStateOf(false) }
+        var showWifi by rememberSaveable { mutableStateOf(false) }
+        var showNewLinks by rememberSaveable { mutableStateOf(false) }
+        if (showNewLinks) NewLinksDialog(queueLinks, startOnWifi, onQueueLinks, onDismiss = { showNewLinks = false })
+        if (showWifi) StartOnWifiDialog(startOnWifi, onStartOnWifi, onDismiss = { showWifi = false })
         if (showPreviews) {
             LinkPreviewsDialog(previewShared, onPreviewShared, previewPasted, onPreviewPasted,
-                previewSearch, onPreviewSearch, onDismiss = { showPreviews = false })
+                previewSearch, onPreviewSearch, queueLinks, onDismiss = { showPreviews = false })
         }
         if (showFolders) {
             SaveFoldersDialog(folders, onDismiss = { showFolders = false }, onSave = {
@@ -224,10 +303,22 @@ class MainActivity : ComponentActivity() {
                         showMenu = false
                         showParallel = true
                     })
+                    DropdownMenuItem(text = {
+                        Text(stringResource(if (startOnWifi) R.string.start_on_wifi_on else R.string.start_on_wifi_off))
+                    }, onClick = {
+                        showMenu = false
+                        showWifi = true
+                    }, modifier = Modifier.testTag("startOnWifiMenu"))
                     DropdownMenuItem(text = { Text("Link previews") }, onClick = {
                         showMenu = false
                         showPreviews = true
                     }, modifier = Modifier.testTag("linkPreviewsMenu"))
+                    DropdownMenuItem(text = {
+                        Text(stringResource(if (queueLinks) R.string.new_links_queue else R.string.new_links_download))
+                    }, onClick = {
+                        showMenu = false
+                        showNewLinks = true
+                    }, modifier = Modifier.testTag("newLinksMenu"))
                     DropdownMenuItem(
                         text = { Text(if (updatingYtDlp) "Updating yt-dlp…" else "Update yt-dlp now") },
                         enabled = !updatingYtDlp,
@@ -271,6 +362,7 @@ class MainActivity : ComponentActivity() {
         intent.putExtra(SharedIntents.HANDLED, true)
         setIntent(intent)
         when (intent.action) {
+            SHOW_QUEUE -> queueRequests.value++
             Intent.ACTION_SEND -> if (intent.type == "text/plain") {
                 vm.receiveShared(intent.getStringExtra(Intent.EXTRA_TEXT))
                 showLinkBox()
@@ -335,9 +427,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        /** Opens the app at the download queue. */
+        const val SHOW_QUEUE = "io.takasoft.tanukidownloader.SHOW_QUEUE"
+        private const val ASKED = "asked"
+    }
 }
 // BringIntoViewRequester is stable in later Compose releases and unchanged in use.
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloaderScreen(
     state: UiState,
@@ -360,12 +458,11 @@ internal fun DownloaderScreen(
     onPlay: (MediaStoreSaver.Saved) -> Unit,
     onShare: (MediaStoreSaver.Saved) -> Unit,
     onOverwrite: (Boolean) -> Unit,
-    onPlaylistToggle: (Int) -> Unit,
-    onPlaylistToggleAll: () -> Unit,
-    onPlaylistTags: (index: Int, title: String, artist: String, album: String) -> Unit,
-    onPlaylistDismiss: () -> Unit,
-    onPlaylistDownload: () -> Unit,
     onRetryDownload: (String) -> Unit = {},
+    onAddToQueue: () -> Unit = {},
+    onStartWaiting: (String) -> Unit = {},
+    onStartAll: () -> Unit = {},
+    onConvert: (String) -> Unit = {},
     onDownloadPreview: () -> Unit = {},
     onDismissLinkPreview: () -> Unit = {},
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
@@ -410,8 +507,8 @@ internal fun DownloaderScreen(
                         placeholder = { Text("https://youtu.be/… or song name") },
                         // There is no Paste button. The keyboard's clipboard suggestion and the box's own
                         // long-press Paste both arrive as one edit, which opens the link's preview or,
-                        // with the "Pasted or typed" preview setting off, starts the download.
-                        supportingText = { Text(LinkInput.hint(state.previewPasted)) },
+                        // with the "Pasted or typed" preview setting off, goes straight to the queue.
+                        supportingText = { Text(LinkInput.hint(state.previewPasted, state.queueLinks)) },
                         maxLines = 5,
                         // The action must not change with the text. A changed action restarts the
                         // keyboard's input session, which makes Japanese and similar keyboards commit the
@@ -435,6 +532,12 @@ internal fun DownloaderScreen(
                                 state.previewPasted -> "Preview"
                                 else -> "Download"
                             })
+                        }
+                        // Only where the button above downloads. A preview and a playlist's page have their own.
+                        if (action == LinkInput.Action.DOWNLOAD && (isBatch || !isPlaylist && !state.previewPasted)) {
+                            OutlinedButton(onClick = onAddToQueue, modifier = Modifier.fillMaxWidth().testTag("addToQueue")) {
+                                Text(stringResource(R.string.add_to_queue))
+                            }
                         }
                     }
                 }
@@ -514,31 +617,33 @@ internal fun DownloaderScreen(
                     Text("Overwrite existing files")
                 }
                 if (state.preview != null) {
-                    LinkPreviewActions(state.kind, onDownloadPreview, onDismissLinkPreview)
+                    LinkPreviewActions(state.kind, onDownloadPreview, onAddToQueue, onDismissLinkPreview)
                 }
             }
         }
 
         if (state.downloads.isNotEmpty()) {
             item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Download queue", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    if (state.downloads.any { it.finished }) {
-                        TextButton(onClick = onClearFinished) { Text("Clear finished") }
+                // The buttons move below the heading when the text is large.
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Download queue", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleLarge)
+                    FlowRow {
+                        if (state.downloads.any { it.phase == Phase.Waiting }) {
+                            TextButton(onClick = onStartAll) { Text(stringResource(R.string.start_all)) }
+                        }
+                        if (state.downloads.any { it.finished }) {
+                            TextButton(onClick = onClearFinished) { Text("Clear finished") }
+                        }
                     }
                 }
             }
             // Newest first on screen. The queue itself still starts jobs in the order they were added.
             items(state.downloads.asReversed(), key = { it.id }) { item ->
                 DownloadEntry(item, onCancel = { onCancelDownload(item.id) }, onRemove = { onRemoveDownload(item.id) },
-                    onRetry = { onRetryDownload(item.id) }, onPlay, onShare, errorReport)
+                    onRetry = { onRetryDownload(item.id) }, onConvert = { onConvert(item.id) }, onPlay, onShare, errorReport,
+                    startOnWifi = state.startOnWifi, onStart = { onStartWaiting(item.id) })
             }
         }
-    }
-
-    state.playlist?.let { playlist ->
-        PlaylistDialog(playlist, onPlaylistToggle, onPlaylistToggleAll, onPlaylistTags,
-            onPlaylistDismiss, onPlaylistDownload)
     }
 }
 
@@ -565,66 +670,3 @@ internal fun formatName(kind: MediaKind, quality: VideoQuality) =
 /** Builds the Copy error details text: message, details, link, format, step, and when it failed. */
 internal typealias ErrorReporter =
     suspend (String, String?, String?, String?, FailedStep?, Long?) -> String
-
-@Composable
-private fun PlaylistDialog(
-    playlist: PlaylistSelection,
-    onToggle: (Int) -> Unit,
-    onToggleAll: () -> Unit,
-    onTags: (index: Int, title: String, artist: String, album: String) -> Unit,
-    onDismiss: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Choose playlist items") },
-        text = {
-            Column {
-                TextButton(onClick = onToggleAll) { Text(if (playlist.allSelected) "Clear all" else "Select all") }
-                if (playlist.capped) {
-                    Text("This mix keeps going, so only its first ${playlist.entries.size} songs are shown.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    itemsIndexed(playlist.entries) { index, entry ->
-                        val checked = index in playlist.selected
-                        val available = entry.url != null
-                        Row(
-                            modifier = Modifier.fillMaxWidth().toggleable(
-                                value = checked, enabled = available, role = Role.Checkbox,
-                                onValueChange = { onToggle(index) },
-                            ).padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = available)
-                            val label = entry.customTitle ?: entry.title
-                            Text(if (available) label else "$label (unavailable)", modifier = Modifier.weight(1f))
-                            if (available) {
-                                IconButton(onClick = { editing = index }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit tags for $label")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDownload, enabled = playlist.selected.isNotEmpty()) {
-                Text("Download ${playlist.selected.size}")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-    editing?.let { index ->
-        playlist.entries.getOrNull(index)?.let { entry ->
-            EditTagsDialog(entry.customTitle ?: entry.title, entry.customArtist.orEmpty(), entry.customAlbum.orEmpty(),
-                onDismiss = { editing = null }, onSave = { title, artist, album ->
-                    onTags(index, title, artist, album)
-                    editing = null
-                })
-        }
-    }
-}

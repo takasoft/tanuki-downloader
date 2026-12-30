@@ -1,12 +1,12 @@
 package io.takasoft.tanukidownloader
 
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -52,6 +52,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -67,9 +68,12 @@ internal fun DownloadEntry(
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onRetry: () -> Unit,
+    onConvert: () -> Unit,
     onPlay: (MediaStoreSaver.Saved) -> Unit,
     onShare: (MediaStoreSaver.Saved) -> Unit,
     errorReport: ErrorReporter,
+    startOnWifi: Boolean = true,
+    onStart: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -85,7 +89,7 @@ internal fun DownloadEntry(
         .pointerInput(Unit) { detectTapGestures { expanded = !expanded } }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EntryThumbnail(item)
+                EntryThumbnail(item.thumbnailFile, item.thumbnailVideoId)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(EntryDetails.title(item), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                         maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
@@ -100,7 +104,7 @@ internal fun DownloadEntry(
                     }
                 }
             }
-            if (!item.finished && item.phase != Phase.Queued) {
+            if (!item.finished && item.phase != Phase.Queued && item.phase != Phase.Waiting) {
                 if (item.progress >= 0f) {
                     LinearProgressIndicator(progress = { item.progress / 100f }, modifier = Modifier.fillMaxWidth())
                 } else {
@@ -109,8 +113,14 @@ internal fun DownloadEntry(
             }
             // "Saved to <folder>" is in the details. Every other status matters right away.
             val saved = item.saved
-            if (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO)) {
+            if (item.phase == Phase.Waiting) {
+                Text(waitingStatus(item, startOnWifi), style = MaterialTheme.typography.bodyMedium)
+            } else if (item.status.isNotEmpty() &&
+                (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO))) {
                 Text(item.status, style = MaterialTheme.typography.bodyMedium)
+            }
+            for ((count, text) in listOf(item.namedCount to R.plurals.playlist_named, item.unnamedCount to R.plurals.playlist_unnamed)) {
+                if (count > 0) Text(pluralStringResource(text, count, count), style = MaterialTheme.typography.bodyMedium)
             }
             item.error?.let { error ->
                 ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {
@@ -133,8 +143,11 @@ internal fun DownloadEntry(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (item.phase == Phase.Queued) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // Buttons grow with the font size, and would touch each other without this.
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (item.phase == Phase.Waiting) Button(onClick = onStart) { Text(stringResource(R.string.start)) }
+                    if (item.phase == Phase.Queued || item.phase == Phase.Waiting) {
                         OutlinedButton(onClick = onRemove) { Text("Remove") }
                     } else if (item.canCancel) {
                         OutlinedButton(onClick = onCancel) { Text("Cancel") }
@@ -142,6 +155,11 @@ internal fun DownloadEntry(
                     if (saved != null && !item.fileMissing) {
                         Button(onClick = { onPlay(saved) }) { Text(stringResource(R.string.play)) }
                         OutlinedButton(onClick = { onShare(saved) }) { Text("Share") }
+                    }
+                    if (item.canConvert) {
+                        OutlinedButton(onClick = onConvert) {
+                            Text(stringResource(if (item.itemCount > 1) R.string.convert_all_to_audio else R.string.convert_to_audio))
+                        }
                     }
                     if (item.finished) {
                         if (item.canRetry) OutlinedButton(onClick = onRetry) { Text("Retry") }
@@ -157,38 +175,51 @@ internal fun DownloadEntry(
     }
 }
 
+/** What a waiting item waits for, and how much of a playlist is already done. */
+@Composable
+private fun waitingStatus(item: DownloadItem, startOnWifi: Boolean): String {
+    val reason = stringResource(when {
+        !startOnWifi -> R.string.waiting_for_start
+        // Added on Wi-Fi, so that connection doesn't start it.
+        item.heldOn != null -> R.string.waiting_for_next_wifi
+        else -> R.string.waiting_for_wifi
+    })
+    val done = item.savedCount + item.skippedCount
+    return if (done == 0) reason else reason + " " + stringResource(R.string.waiting_done, done, item.itemCount)
+}
+
 @Composable
 private fun sourceName(source: LinkSource) = stringResource(when (source) {
     LinkSource.SHARED -> R.string.source_shared
     LinkSource.PASTED -> R.string.source_pasted
     LinkSource.SEARCH -> R.string.source_search
+    LinkSource.CONVERTED -> R.string.source_converted
 })
 
+/** Every small picture is loaded for this width, so the queue and a playlist's page share them. */
+private val THUMBNAIL_WIDTH = 88.dp
+
 /**
- * The entry's picture, or a plain sign until it loads and when there is none. The list only builds
- * entries that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
+ * A video's picture, or a plain sign until it loads and when there is none. Lists only build entries
+ * that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
  */
 @Composable
-private fun EntryThumbnail(item: DownloadItem) {
+internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_WIDTH) {
     val context = LocalContext.current
-    BoxWithConstraints(
-        Modifier.width(88.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+    Box(
+        Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.outlineVariant),
         contentAlignment = Alignment.Center,
     ) {
-        val width = with(LocalDensity.current) { maxWidth.roundToPx() }
-        val file = item.thumbnailFile
-        val videoId = item.thumbnailVideoId
+        val pixels = with(LocalDensity.current) { THUMBNAIL_WIDTH.roundToPx() }
         // Kept while a better one loads, so the picture doesn't blink when the download is saved.
         var image by remember { mutableStateOf(EntryThumbnails.cached(file, videoId)) }
-        LaunchedEffect(file, videoId, width) {
-            EntryThumbnails.load(context.applicationContext, file, videoId, width, width * 9 / 16)?.let { image = it }
+        LaunchedEffect(file, videoId, pixels) {
+            EntryThumbnails.load(context.applicationContext, file, videoId, pixels, pixels * 9 / 16)?.let { image = it }
         }
         image?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } ?: Icon(Icons.Default.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

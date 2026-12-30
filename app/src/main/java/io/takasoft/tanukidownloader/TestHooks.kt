@@ -25,7 +25,7 @@ internal object TestHooks {
      */
     @Volatile var previewBase: String? = null
 
-    /** Changes the arguments of the app's own FFmpeg tag steps, so tests can make one run without end. */
+    /** Changes the arguments of the app's own FFmpeg steps, so tests can make one slow or run without end. */
     @Volatile var ffmpegArguments: ((List<String>) -> List<String>)? = null
 
     /**
