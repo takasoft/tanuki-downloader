@@ -147,14 +147,13 @@ class ScreenshotTest {
             ui.nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             capture("5-queue")
 
-            ui.click(context.getString(R.string.app_menu))
-            ui.findLabel("Link previews")
-            capture("6-menu")
-            ui.click("Link previews")
-            SystemClock.sleep(500)
-            capture("7-link-previews")
-            ui.click("Done")
-            ui.waitUntilGone("Done")
+            ui.click(context.getString(R.string.settings))
+            ui.findLabel("Shared from other apps")
+            capture("6-settings")
+            ui.scrollTo("Update yt-dlp now")
+            capture("7-settings-more")
+            ui.click("Back")
+            ui.findLabel("Download queue")
 
             // Added on the emulator's Wi-Fi, so they wait. Mobile data isn't needed for these.
             ui.waitFor("the top of the list") {
@@ -170,24 +169,15 @@ class ScreenshotTest {
             ui.findLabel("Start")
             open(Intent(MainActivity.SHOW_QUEUE))
             capture("8-waiting")
-            ui.click(context.getString(R.string.app_menu))
-            ui.click(context.getString(R.string.start_on_wifi_on))
-            SystemClock.sleep(500)
-            capture("9-start-on-wifi")
-            ui.click("Done")
-            ui.waitUntilGone("Done")
 
             // A shared link that only waits, as "New links" can be set.
-            ui.click(context.getString(R.string.app_menu))
-            ui.click(context.getString(R.string.new_links_download))
+            ui.click(context.getString(R.string.settings))
+            ui.scrollTo("Add to queue")
             ui.select("Add to queue")
-            capture("10-new-links")
-            ui.click("Done")
-            ui.waitUntilGone("Done")
             server.previewPages(later, "Test Band - Later Tone", "Test Band", picture(2))
             open(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$later"))
             ui.findText(Regex(later))
-            capture("11-shared-waiting")
+            capture("9-shared-waiting")
 
             // A playlist whose songs are all saved already.
             TestHooks.playlistJson = { _, _ ->
@@ -203,7 +193,7 @@ class ScreenshotTest {
             }
             ui.pasteLink("https://music.youtube.com/playlist?list=PLevening")
             ui.findLabel("Add playlist name", timeoutMs = 30_000)
-            capture("12-playlist-name")
+            capture("10-playlist-name")
         } finally {
             instrumentation.runOnMainSync {
                 ActivityLifecycleMonitorRegistry.getInstance()
@@ -246,7 +236,7 @@ class ScreenshotTest {
 
     /** Closes the keyboard, waits for animations to settle, then saves the screen as a PNG. */
     private fun capture(name: String) {
-        // Hiding the keyboard through the window, not with Back, keeps open dialogs and menus up.
+        // Hiding the keyboard through the window, not with Back, keeps open dialogs up.
         instrumentation.runOnMainSync {
             ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach { activity ->
                 WindowCompat.getInsetsController(activity.window, activity.window.decorView)

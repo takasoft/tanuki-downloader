@@ -59,7 +59,7 @@ class MediaStoreSaver(private val context: Context) {
         val root = relativePath.substringBefore('/')
         val roots = if (kind == MediaKind.AUDIO) listOf(Environment.DIRECTORY_MUSIC)
             else VideoRoot.entries.map { it.directory }
-        require(root in roots && DownloadNames.folderError(relativePath.substringAfter('/', "")) == null)
+        require(root in roots && DownloadNames.validFolder(relativePath.substringAfter('/', "")))
         val resolver = context.contentResolver
         val mimeType = OutputFiles.mimeTypeFor(file)
         val collection = collection(kind)

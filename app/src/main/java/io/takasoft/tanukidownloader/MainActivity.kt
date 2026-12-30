@@ -40,7 +40,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -78,12 +78,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.util.Date
 
 private const val TAG = "TanukiDownloader"
@@ -94,7 +90,6 @@ class MainActivity : ComponentActivity() {
     /** Counts taps on the progress notification. */
     private val queueRequests = MutableStateFlow(0)
     private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    private var updatingYtDlp by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,9 +141,25 @@ class MainActivity : ComponentActivity() {
                         vm.queueEventShown(event)
                     }
                     val playlist = state.playlist
-                    // Keeps the main screen's own state, such as opened entries, while the page covers it.
+                    var folderDraft by rememberSaveable(stateSaver = FolderDraftSaver) { mutableStateOf(null) }
+                    // Keeps the main screen's own state, such as opened entries, while a page covers it.
                     val screens = rememberSaveableStateHolder()
-                    if (playlist != null) {
+                    if (state.settingsOpen) {
+                        SettingsPage(
+                            state = state,
+                            folderDraft = folderDraft,
+                            onFolderDraft = { folderDraft = it },
+                            onFolders = vm::setFolders,
+                            onPreviewShared = vm::setPreviewShared,
+                            onPreviewPasted = vm::setPreviewPasted,
+                            onPreviewSearch = vm::setPreviewSearch,
+                            onQueueLinks = vm::setQueueLinks,
+                            onStartOnWifi = vm::setStartOnWifi,
+                            onParallelDownloads = vm::setParallelDownloads,
+                            onUpdateYtDlp = vm::updateYtDlp,
+                            onClose = vm::closeSettings,
+                        )
+                    } else if (playlist != null) {
                         PlaylistPage(
                             playlist = playlist,
                             kind = state.kind,
@@ -167,21 +178,7 @@ class MainActivity : ComponentActivity() {
                         )
                     } else screens.SaveableStateProvider("main") {
                         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                            AppBar(
-                                state.folders, onFoldersSaved = vm::setFolders,
-                                parallelDownloads = state.parallelDownloads,
-                                onParallelDownloads = vm::setParallelDownloads,
-                                previewShared = state.previewShared,
-                                onPreviewShared = vm::setPreviewShared,
-                                previewPasted = state.previewPasted,
-                                onPreviewPasted = vm::setPreviewPasted,
-                                previewSearch = state.previewSearch,
-                                onPreviewSearch = vm::setPreviewSearch,
-                                queueLinks = state.queueLinks,
-                                onQueueLinks = vm::setQueueLinks,
-                                startOnWifi = state.startOnWifi,
-                                onStartOnWifi = vm::setStartOnWifi,
-                            )
+                            AppBar(onSettings = vm::openSettings)
                             Box(Modifier.weight(1f)) {
                                 DownloaderScreen(
                                     state = state,
@@ -247,111 +244,15 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun AppBar(
-        folders: SaveFolders,
-        onFoldersSaved: (SaveFolders) -> Unit,
-        parallelDownloads: Int,
-        onParallelDownloads: (Int) -> Unit,
-        previewShared: Boolean,
-        onPreviewShared: (Boolean) -> Unit,
-        previewPasted: Boolean,
-        onPreviewPasted: (Boolean) -> Unit,
-        previewSearch: Boolean,
-        onPreviewSearch: (Boolean) -> Unit,
-        queueLinks: Boolean,
-        onQueueLinks: (Boolean) -> Unit,
-        startOnWifi: Boolean,
-        onStartOnWifi: (Boolean) -> Unit,
-    ) {
-        var showMenu by remember { mutableStateOf(false) }
-        var showFolders by rememberSaveable { mutableStateOf(false) }
-        var showParallel by rememberSaveable { mutableStateOf(false) }
-        var showPreviews by rememberSaveable { mutableStateOf(false) }
-        var showWifi by rememberSaveable { mutableStateOf(false) }
-        var showNewLinks by rememberSaveable { mutableStateOf(false) }
-        if (showNewLinks) NewLinksDialog(queueLinks, startOnWifi, onQueueLinks, onDismiss = { showNewLinks = false })
-        if (showWifi) StartOnWifiDialog(startOnWifi, onStartOnWifi, onDismiss = { showWifi = false })
-        if (showPreviews) {
-            LinkPreviewsDialog(previewShared, onPreviewShared, previewPasted, onPreviewPasted,
-                previewSearch, onPreviewSearch, queueLinks, onDismiss = { showPreviews = false })
-        }
-        if (showFolders) {
-            SaveFoldersDialog(folders, onDismiss = { showFolders = false }, onSave = {
-                onFoldersSaved(it)
-                showFolders = false
-            })
-        }
-        if (showParallel) {
-            ParallelDownloadsDialog(parallelDownloads, onDismiss = { showParallel = false }, onSelect = onParallelDownloads)
-        }
+    private fun AppBar(onSettings: () -> Unit) {
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.headlineSmall)
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.app_menu))
-                }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(text = { Text("Save folders") }, onClick = {
-                        showMenu = false
-                        showFolders = true
-                    })
-                    DropdownMenuItem(text = { Text("Parallel downloads: $parallelDownloads") }, onClick = {
-                        showMenu = false
-                        showParallel = true
-                    })
-                    DropdownMenuItem(text = {
-                        Text(stringResource(if (startOnWifi) R.string.start_on_wifi_on else R.string.start_on_wifi_off))
-                    }, onClick = {
-                        showMenu = false
-                        showWifi = true
-                    }, modifier = Modifier.testTag("startOnWifiMenu"))
-                    DropdownMenuItem(text = { Text("Link previews") }, onClick = {
-                        showMenu = false
-                        showPreviews = true
-                    }, modifier = Modifier.testTag("linkPreviewsMenu"))
-                    DropdownMenuItem(text = {
-                        Text(stringResource(if (queueLinks) R.string.new_links_queue else R.string.new_links_download))
-                    }, onClick = {
-                        showMenu = false
-                        showNewLinks = true
-                    }, modifier = Modifier.testTag("newLinksMenu"))
-                    DropdownMenuItem(
-                        text = { Text(if (updatingYtDlp) "Updating yt-dlp…" else "Update yt-dlp now") },
-                        enabled = !updatingYtDlp,
-                        onClick = {
-                            showMenu = false
-                            updateYtDlp()
-                        },
-                    )
-                    Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-    }
-
-    /** The same check the daily background job makes, run now. */
-    private fun updateYtDlp() {
-        if (updatingYtDlp) return
-        updatingYtDlp = true
-        lifecycleScope.launch {
-            try {
-                val status = YtDlpRuntime.update(applicationContext)
-                val version = YtDlpRuntime.updatedVersion(applicationContext)
-                toast(when (status) {
-                    YoutubeDL.UpdateStatus.DONE -> "yt-dlp updated" + (version?.let { " to $it" } ?: "")
-                    else -> "yt-dlp is up to date" + (version?.let { " ($it)" } ?: "")
-                })
-            } catch (e: YoutubeDLException) {
-                Log.w(TAG, "manual yt-dlp update failed", e)
-                toast("Could not update yt-dlp. Check your connection and try again.")
-            } finally {
-                updatingYtDlp = false
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
             }
         }
     }
@@ -362,7 +263,10 @@ class MainActivity : ComponentActivity() {
         intent.putExtra(SharedIntents.HANDLED, true)
         setIntent(intent)
         when (intent.action) {
-            SHOW_QUEUE -> queueRequests.value++
+            SHOW_QUEUE -> {
+                vm.closeSettings()
+                queueRequests.value++
+            }
             Intent.ACTION_SEND -> if (intent.type == "text/plain") {
                 vm.receiveShared(intent.getStringExtra(Intent.EXTRA_TEXT))
                 showLinkBox()

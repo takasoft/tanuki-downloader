@@ -19,10 +19,10 @@ class LogicTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun customFoldersStayInsideTheMediaDirectory() {
-        assertNull(DownloadNames.folderError(""))
-        assertNull(DownloadNames.folderError("Albums/Live"))
+        assertTrue(DownloadNames.validFolder(""))
+        assertTrue(DownloadNames.validFolder("Albums/Live"))
         for (invalid in listOf("/Albums", "Albums/../Movies", "Albums//Live", "Albums\\Live", ".hidden", "Albums/ ")) {
-            assertTrue(invalid, DownloadNames.folderError(invalid) != null)
+            assertFalse(invalid, DownloadNames.validFolder(invalid))
         }
     }
 

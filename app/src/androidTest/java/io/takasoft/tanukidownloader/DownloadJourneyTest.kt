@@ -171,11 +171,10 @@ class DownloadJourneyTest : Journey() {
         try {
             launch()
             ui.select("Audio (M4A)")
-            ui.click(context.getString(R.string.app_menu))
-            ui.click("Parallel downloads: 3")
+            openSettings()
+            ui.scrollTo("2")
             ui.select("2")
-            ui.click("Done")
-            ui.waitUntilGone("Done")
+            closeSettings()
 
             val links = ids.map { "https://youtu.be/$it" } + "https://youtu.be/${ids[0]}" +
                 "https://www.youtube.com/playlist?list=PLgate$tag" + "https://vimeo.com/12345"
@@ -274,11 +273,11 @@ class DownloadJourneyTest : Journey() {
         val id = song("Folder Artist - Folder $tag")
         launch()
         ui.select("Audio (M4A)")
-        ui.click(context.getString(R.string.app_menu))
-        ui.click("Save folders")
+        openSettings()
+        ui.scrollTo("Music subfolder")
         ui.enterText("Music subfolder", folder)
-        ui.click("Save")
-        ui.waitUntilGone("Music subfolder")
+        ui.clickAfterScrolling("Save")
+        closeSettings()
         ui.scrollTo("Save to: Music/$folder")
         share("https://youtu.be/$id")
         assertEquals("Music/$folder", awaitSaved(MediaKind.AUDIO, id).location)
@@ -287,10 +286,10 @@ class DownloadJourneyTest : Journey() {
         finishActivities()
         launch()
         ui.scrollTo("Save to: Music/$folder")
-        ui.click(context.getString(R.string.app_menu))
-        ui.click("Save folders")
+        openSettings()
+        ui.scrollTo("Music subfolder")
         ui.findLabel(folder, editable = true)
-        ui.click("Cancel")
+        closeSettings()
     }
 
     /** One broken playlist item doesn't stop the others, and the row says how many failed and why. */
@@ -325,7 +324,7 @@ class DownloadJourneyTest : Journey() {
     }
 
     /**
-     * The menu shows the installed build's version, which is its UTC build time, and the version code is
+     * The settings page shows the installed build's version, which is its UTC build time, and the version code is
      * the same moment. Copy error details and the preview requests carry the same version.
      */
     @Test
@@ -340,10 +339,9 @@ class DownloadJourneyTest : Journey() {
         val id = Fixtures.videoId() // Nothing is served for it, so its details fail to load.
         TestHooks.previewBase = server.url("")
         launch()
-        ui.click(context.getString(R.string.app_menu))
-        ui.findLabel(context.getString(R.string.app_version, name))
-        ui.pressBack()
-        ui.waitUntilGone("Link previews")
+        openSettings()
+        ui.scrollTo(context.getString(R.string.app_version, name))
+        closeSettings()
 
         ui.pasteLink("https://www.youtube.com/watch?v=$id")
         ui.findLabel("Copy error details", timeoutMs = 60_000)

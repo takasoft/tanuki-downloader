@@ -71,6 +71,7 @@ internal object YtDlpRuntime {
     }
 
     suspend fun update(context: Context): YoutubeDL.UpdateStatus = exclusively {
+        TestHooks.ytDlpUpdate?.let { return@exclusively it() }
         val runtime = YoutubeDL.getInstance()
         runtime.init(context)
         runtime.updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)

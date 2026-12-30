@@ -188,14 +188,14 @@ class WifiStartJourneyTest : Journey() {
         launch()
         ui.select("Audio (M4A)")
         add(id)
-        switchSetting("Start on Wi-Fi: On")
+        switchSetting(from = true)
         ui.scrollTo("Waiting. Tap Start to download.")
         network.on()
         SystemClock.sleep(6_000)
         assertEquals(emptySet<String>(), asked(listOf(id)))
 
         toTop()
-        switchSetting("Start on Wi-Fi: Off")
+        switchSetting(from = false)
         ui.scrollTo("Waiting. Tap Start, or it starts the next time Wi-Fi connects.")
         SystemClock.sleep(6_000)
         assertEquals(emptySet<String>(), asked(listOf(id)))
@@ -214,11 +214,10 @@ class WifiStartJourneyTest : Journey() {
         val id = song("Shared later")
         launch()
         ui.select("Audio (M4A)")
-        ui.click(context.getString(R.string.app_menu))
-        ui.click("New links: Download now")
+        openSettings()
+        ui.scrollTo("Add to queue")
         ui.select("Add to queue")
-        ui.click("Done")
-        ui.waitUntilGone("Done")
+        closeSettings()
         share("https://youtu.be/$id")
         ui.waitFor("the waiting entry on screen") {
             val shown = ui.nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
@@ -233,10 +232,9 @@ class WifiStartJourneyTest : Journey() {
         // The setting and the waiting entry are still there after a restart.
         finishActivities()
         launch()
-        ui.click(context.getString(R.string.app_menu))
-        ui.findLabel("New links: Add to queue")
-        ui.pressBack()
-        ui.waitUntilGone("New links: Add to queue")
+        openSettings()
+        assertTrue(generateSequence(ui.scrollTo("Add to queue")) { it.parent }.first { it.isCheckable }.isChecked)
+        closeSettings()
         network.off()
         network.on()
         awaitSaved(MediaKind.AUDIO, id)
@@ -304,13 +302,13 @@ class WifiStartJourneyTest : Journey() {
         Unit.takeIf { list?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true }
     }
 
-    private fun switchSetting(menu: String) {
-        ui.click(context.getString(R.string.app_menu))
-        ui.click(menu)
-        val switch = ui.waitFor("the switch") { ui.nodes().firstOrNull { it.isCheckable } }
-        assertTrue(switch.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
-        ui.click("Done")
-        ui.waitUntilGone("Done")
+    private fun switchSetting(from: Boolean) {
+        openSettings()
+        fun switch() = generateSequence(ui.scrollTo("Start on Wi-Fi")) { it.parent }.first { it.isCheckable }
+        assertEquals(from, switch().isChecked)
+        assertTrue(switch().performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        ui.waitFor("the switch to change") { Unit.takeIf { switch().isChecked != from } }
+        closeSettings()
     }
 
     private fun requests(id: String) = server.requests().filter { it.method == "GET" && it.path == "/media/$id.m4a" }

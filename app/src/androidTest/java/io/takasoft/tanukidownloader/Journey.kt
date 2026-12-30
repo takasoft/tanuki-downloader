@@ -119,6 +119,16 @@ abstract class Journey {
         ui.findLabel("Paste a link or type words to search")
     }
 
+    protected fun openSettings() {
+        ui.click(context.getString(R.string.settings))
+        ui.findLabel("Show a preview first")
+    }
+
+    protected fun closeSettings() {
+        ui.click("Back")
+        ui.findLabel("Paste a link or type words to search")
+    }
+
     /** Closes the app like a stop by Android would, so the next [launch] reads the saved queue again. */
     protected fun finishActivities() {
         closeScreens()
@@ -196,7 +206,7 @@ abstract class Journey {
         assertTrue(text, (facts["duration"]?.toLongOrNull() ?: 0) > 1_000)
         assertEquals(text, "no", facts["writable"])
         ui.pressBack()
-        ui.findLabel(context.getString(R.string.app_menu))
+        ui.findLabel(context.getString(R.string.settings))
     }
 
     /** Makes Android forget an "Always" answer for the stand-in players. No other app's choice is changed. */
