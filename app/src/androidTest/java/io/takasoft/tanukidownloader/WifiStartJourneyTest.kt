@@ -235,7 +235,7 @@ class WifiStartJourneyTest : Journey() {
         launch()
         ui.click(context.getString(R.string.app_menu))
         ui.findLabel("New links: Add to queue")
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.pressBack()
         ui.waitUntilGone("New links: Add to queue")
         network.off()
         network.on()

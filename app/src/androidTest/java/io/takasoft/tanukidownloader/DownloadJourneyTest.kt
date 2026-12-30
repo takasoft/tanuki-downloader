@@ -1,6 +1,5 @@
 package io.takasoft.tanukidownloader
 
-import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Context
@@ -343,7 +342,7 @@ class DownloadJourneyTest : Journey() {
         launch()
         ui.click(context.getString(R.string.app_menu))
         ui.findLabel(context.getString(R.string.app_version, name))
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.pressBack()
         ui.waitUntilGone("Link previews")
 
         ui.pasteLink("https://www.youtube.com/watch?v=$id")

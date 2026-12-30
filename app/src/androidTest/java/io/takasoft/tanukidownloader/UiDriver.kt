@@ -1,10 +1,12 @@
 package io.takasoft.tanukidownloader
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -27,6 +29,14 @@ class UiDriver(private val instrumentation: Instrumentation) {
 
         /** Every wait is logged under this tag, to see where a slow test spends its time. */
         const val WAIT_TAG = "TanukiWait"
+
+        /** How long the same window must keep the focus before a key is sent to it. */
+        const val STEADY_FOCUS_MS = 500L
+
+        /** Android lists one of these for as long as it is turning the screen. Which one depends on its version. */
+        val TURNING = Regex("""^\s*(AsyncRotationController|mScreenRotationAnimation:)\s*$""", RegexOption.MULTILINE)
+        val FOCUSED_WINDOW = Regex("""mCurrentFocus=Window\{([0-9a-f]+) """)
+        val KEY_WINDOW = Regex("""FocusedWindows:\s+displayId=0, name='(?:Window\{)?([0-9a-f]+) """)
     }
 
     /**
@@ -88,6 +98,40 @@ class UiDriver(private val instrumentation: Instrumentation) {
             Log.w("TanukiDownloader", "answering a system dialog: $message")
             generateSequence(button) { it.parent }.firstOrNull { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
+    }
+
+    fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+            .use { it.readBytes().decodeToString() }
+
+    /**
+     * Presses Back once, as soon as Android would hand it to the window on screen.
+     *
+     * While the screen turns, or a window opens or closes, the old window can still report the focus. Then
+     * for a moment no window has it, and Android drops a key pressed in that gap.
+     */
+    fun pressBack() {
+        var window: String? = null
+        var since = 0L
+        waitFor("a window ready for keys") {
+            val now = SystemClock.elapsedRealtime()
+            val current = keyWindow()
+            if (current != window) {
+                window = current
+                since = now
+            }
+            Unit.takeIf { current != null && now - since >= STEADY_FOCUS_MS }
+        }
+        assertTrue("Could not press Back", instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+    }
+
+    /** The window that gets the next key, or null while the screen turns or the focus is moving to another window. */
+    private fun keyWindow(): String? {
+        val windows = shell("dumpsys window displays")
+        if (TURNING.containsMatchIn(windows)) return null
+        // The input system hears about a new focus later than the window manager and is what sends the keys.
+        val receiver = KEY_WINDOW.find(shell("dumpsys input"))?.groupValues?.get(1)
+        return receiver?.takeIf { it == FOCUSED_WINDOW.find(windows)?.groupValues?.get(1) }
     }
 
     fun findLabel(label: String, clickable: Boolean = false, editable: Boolean = false, timeoutMs: Long = DEFAULT_TIMEOUT_MS) =

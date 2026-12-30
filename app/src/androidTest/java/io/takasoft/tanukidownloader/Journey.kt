@@ -1,12 +1,10 @@
 package io.takasoft.tanukidownloader
 
-import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
@@ -140,9 +138,7 @@ abstract class Journey {
         ui.waitFor("the app's screens to close") { if (alive().isEmpty()) Unit else null }
     }
 
-    protected fun shell(command: String): String =
-        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
-            .use { it.readBytes().decodeToString() }
+    protected fun shell(command: String): String = ui.shell(command)
 
     /** Waits for one of the app's short messages. Android draws them outside the app, and test images not at all. */
     protected fun awaitToast(text: String) {
@@ -199,7 +195,7 @@ abstract class Journey {
         assertEquals(text, sha256(bytes.copyOfRange(0, half)), facts["first half"])
         assertTrue(text, (facts["duration"]?.toLongOrNull() ?: 0) > 1_000)
         assertEquals(text, "no", facts["writable"])
-        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        ui.pressBack()
         ui.findLabel(context.getString(R.string.app_menu))
     }
 
