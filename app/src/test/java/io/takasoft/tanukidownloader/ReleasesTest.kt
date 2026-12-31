@@ -107,6 +107,20 @@ class ReleasesTest {
         assertNull(parse(release(new), abi = "armeabi-v7a").single().file)
     }
 
+    /** A test version comes without the copy under the fixed name, which is only added when it becomes the normal release. */
+    @Test fun aReleaseWithOnlyTheVersionedFilesIsOffered() {
+        val new = "2027.01.05-1000"
+        val files = named(new).dropLast(1)
+        for ((abi, name) in listOf(arm to "tanuki-downloader-$new.apk", x86 to "tanuki-downloader-$new-x86_64.apk")) {
+            val before = Releases.installedMinute(code("2027-01-02T09:00:00Z"))
+            val tried = Releases.newest(parse(release(new, test = true, assets = files), abi = abi), before, tests = true)
+            assertEquals(name, tried?.file?.name)
+            // With the copy added and the mark removed, it is the same offer.
+            val normal = Releases.newest(parse(release(new, assets = named(new)), abi = abi), before, tests = false)
+            assertEquals(tried?.file, normal?.file)
+        }
+    }
+
     @Test fun aFileThatCannotBeCheckedIsNotOffered() {
         val name = "tanuki-downloader-2027.01.05-1000.apk"
         val bad = listOf(asset(name, digest = null), asset(name, digest = "sha256:abc"), asset(name, digest = "md5:$sha"), asset(name, state = "open"),

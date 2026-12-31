@@ -71,5 +71,6 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - A plain checkout must build without any signing key.
 - The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand. Only the
   release gate may repeat the time of its last test build, and Gradle refuses that in any other build.
-- The full gate must pass on the exact commit being released. Investigate a failure instead of
+- A pre-release needs the smoke test in [CONTRIBUTING.md](CONTRIBUTING.md#releases). The full gate must pass on the exact
+  commit before it becomes the normal release. Investigate a failure instead of
   running it again for a pass. New user-facing features need a journey test.
