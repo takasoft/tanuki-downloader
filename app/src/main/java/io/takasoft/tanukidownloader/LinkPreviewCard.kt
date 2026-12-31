@@ -56,14 +56,14 @@ internal fun LinkPreviewCard(
     preview: LinkPreview,
     kind: MediaKind,
     queued: Boolean,
-    report: (suspend (message: String, detail: String?) -> String)? = null,
+    report: (suspend (problem: Problem, detail: String?) -> String)? = null,
 ) {
     Card(Modifier.fillMaxWidth().testTag("linkPreview")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, "Video thumbnail") }
+                preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, stringResource(R.string.video_thumbnail)) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(preview.title ?: "Loading title…", style = MaterialTheme.typography.titleSmall,
+                    Text(preview.title ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("previewTitle"))
                     preview.channel?.let {
@@ -81,25 +81,25 @@ internal fun LinkPreviewCard(
             }
             if (preview.loadingDetails) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().testTag("previewLoading"))
-                Text("Loading details…", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.loading_details), style = MaterialTheme.typography.bodySmall)
             }
             preview.description?.let { Description(it) }
-            if (kind in preview.savedKinds) {
-                Text("Already saved as ${kindName(kind)}. Turn on \"Overwrite existing files\" to download it again.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            } else if (preview.savedKinds.isNotEmpty()) {
-                Text("Already saved as ${kindName(preview.savedKinds.first())}.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            (kind.takeIf { it in preview.savedKinds } ?: preview.savedKinds.firstOrNull())?.let { savedKind ->
+                val words = rememberWords()
+                Text(words.sentences(listOfNotNull(
+                    words.text(if (savedKind == MediaKind.AUDIO) R.string.already_audio else R.string.already_video),
+                    if (savedKind == kind) words.text(R.string.overwrite_to_repeat) else null,
+                )), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (queued) {
-                Text("Already in the download queue.", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.in_download_queue), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary)
             }
             preview.error?.let { error ->
                 Column(Modifier.testTag("previewError")) {
                     ErrorText(error, preview.errorDetail, MaterialTheme.colorScheme.error,
                         report = report?.let { { it(error, preview.errorDetail) } })
-                    Text("You can still try Download.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.try_download_anyway), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -117,16 +117,14 @@ internal fun LinkPreviewActions(kind: MediaKind, onDownload: () -> Unit, onAddTo
         // Wrapped buttons would touch each other without this.
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = onDownload, modifier = Modifier.testTag("previewDownload")) {
-            Text("Download ${kindName(kind)}")
+            Text(stringResource(if (kind == MediaKind.AUDIO) R.string.download_audio else R.string.download_video))
         }
         OutlinedButton(onClick = onAddToQueue, modifier = Modifier.testTag("addToQueue")) {
             Text(stringResource(R.string.add_to_queue))
         }
-        TextButton(onClick = onCancel, modifier = Modifier.testTag("previewCancel")) { Text("Cancel") }
+        TextButton(onClick = onCancel, modifier = Modifier.testTag("previewCancel")) { Text(stringResource(R.string.cancel)) }
     }
 }
-
-private fun kindName(kind: MediaKind) = if (kind == MediaKind.AUDIO) "audio" else "video"
 
 private fun readableDate(iso: String): String = try {
     LocalDate.parse(iso).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
@@ -148,7 +146,7 @@ private fun Description(text: String) {
     )
     if (overflows || expanded) {
         TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-            Text(if (expanded) "Show less" else "Show more")
+            Text(stringResource(if (expanded) R.string.show_less else R.string.show_more))
         }
     }
 }

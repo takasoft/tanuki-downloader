@@ -39,11 +39,11 @@ data class UiState(
     val album: String = "",
     val folders: SaveFolders = SaveFolders(),
     val overwrite: Boolean = false,
-    val error: String? = null,
+    val error: Message? = null,
     /** yt-dlp's own error line behind [error], shown on request for troubleshooting. */
     val errorDetail: String? = null,
     /** Result of the last multi-link batch, including every skipped link and why. */
-    val notice: String? = null,
+    val notice: BatchResult? = null,
     val loadingPlaylist: Boolean = false,
     /** The open playlist page. */
     val playlist: PlaylistSelection? = null,
@@ -102,8 +102,13 @@ data class DownloadItem(
     val videoQuality: VideoQuality = VideoQuality.AUTO,
     val phase: Phase = Phase.Queued,
     val progress: Float = -1f,
-    val status: String = "Queued",
-    val error: String? = null,
+    /** What the entry says beyond its phase. */
+    val note: Note? = null,
+    /** While a single video downloads. It is not saved. */
+    val transfer: Transfer? = null,
+    /** How many of a playlist's videos download right now. It is not saved. */
+    val running: Int = 0,
+    val problem: Problem? = null,
     val errorDetail: String? = null,
     /** The step that was running when the download failed, when it is known. */
     val errorStep: FailedStep? = null,
@@ -170,6 +175,34 @@ data class DownloadItem(
  * last closed, and are never restarted by themselves.
  */
 enum class Phase { Waiting, Queued, Preparing, Downloading, Processing, Saving, Cancelling, Done, Failed, Cancelled, Interrupted }
+
+/**
+ * What an entry says beyond its phase and counts. [EntryDetails.status] makes the sentence. The history keeps the
+ * names, so don't rename one.
+ */
+enum class Note {
+    /** The songs that were saved already get the playlist's name. Only while the entry runs. */
+    NAMING,
+    /** The file was there already. */
+    EXISTING,
+    /** Another entry was downloading the same video. */
+    DUPLICATE,
+    /** Every video of a playlist was tried, and the counts say how that went. */
+    COUNTED,
+    /** The new file is saved, but an old one is still there too. */
+    REPLACED,
+}
+
+/** How a single download goes. [bytes] is the whole size, if known, and [estimated] when yt-dlp only guesses it. */
+data class Transfer(val bytes: Long?, val estimated: Boolean, val secondsLeft: Long) {
+    companion object {
+        /** From a progress [line] of yt-dlp. */
+        fun of(line: String, secondsLeft: Long): Transfer {
+            val size = EntryDetails.totalSize(line)
+            return Transfer(size?.first, size?.second == true, secondsLeft)
+        }
+    }
+}
 
 /**
  * One video to download. [title], [artist], and [album] are the user's own values for the file's tags,
@@ -461,7 +494,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             is LinkResult.Valid -> openExternal(result.url, LinkSource.SHARED, _state.value.previewShared)
             is LinkResult.Invalid -> {
                 setUrl(LinkParser.clean(text).trim())
-                _state.update { it.copy(error = "Tanuki Downloader can't open that page. ${result.reason}") }
+                _state.update { it.copy(error = SharedPageProblem(result.reason)) }
             }
         }
     }
@@ -541,12 +574,12 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             } catch (e: YoutubeDLException) {
                 coroutineContext.ensureActive()
                 Log.w(TAG, "could not load video details", e)
-                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, ErrorMessages.UNKNOWN_PREVIEW)
-                previewFailed(id, failure.message, failure.detail)
+                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, Problem.UNKNOWN_PREVIEW)
+                previewFailed(id, failure.problem, failure.detail)
             } catch (e: JSONException) {
                 coroutineContext.ensureActive()
                 Log.w(TAG, "could not read video details", e)
-                previewFailed(id, "Could not read the video details.",
+                previewFailed(id, Problem.DETAILS_UNREADABLE,
                     ErrorMessages.detail(e.message, errorType = e.javaClass.simpleName))
             }
         }
@@ -557,8 +590,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         state.copy(preview = change(preview))
     }
 
-    private fun previewFailed(id: String, message: String, detail: String?) =
-        updatePreview(id) { it.copy(loadingDetails = false, error = message, errorDetail = detail) }
+    private fun previewFailed(id: String, problem: Problem, detail: String?) =
+        updatePreview(id) { it.copy(loadingDetails = false, error = problem, errorDetail = detail) }
 
     /** The preview's Download button. It works while details are still loading and after they failed. */
     fun downloadPreview() {
@@ -775,7 +808,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         val plan = DownloadBatch.plan(current.url, videos(queued),
             if (wait) emptySet() else videos(queued.filter { it.phase == Phase.Waiting }))
         if (plan.urls.isEmpty() && plan.started.isEmpty()) {
-            _state.update { it.copy(error = plan.summary, notice = null) }
+            _state.update { it.copy(error = plan.result(wait), notice = null) }
             return
         }
         val options = options(current)
@@ -783,7 +816,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         queued.filter { it.phase == Phase.Waiting && LinkParser.videoId(it.url) in plan.started }.forEach { queue.start(it.id) }
         plan.urls.forEach { url -> queue.add(url, listOf(DownloadSource(url, null)), options, current.linkSource, wait = wait) }
         _state.update {
-            it.copy(url = "", linkSource = LinkSource.PASTED, error = null, notice = plan.summary(wait), title = "", artist = "", album = "", playlist = null, overwrite = false)
+            it.copy(url = "", linkSource = LinkSource.PASTED, error = null, notice = plan.result(wait), title = "", artist = "", album = "", playlist = null, overwrite = false)
         }
     }
 
@@ -809,7 +842,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
                 }
                 _state.update {
                     if (selection.entries.all { entry -> entry.url == null }) {
-                        it.copy(loadingPlaylist = false, error = "No downloadable items were found in this playlist.")
+                        it.copy(loadingPlaylist = false, error = Problem.PLAYLIST_EMPTY)
                     } else {
                         it.copy(loadingPlaylist = false, playlist = selection.copy(overwrite = it.overwrite))
                     }
@@ -817,23 +850,23 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             } catch (e: YoutubeDLException) {
                 coroutineContext.ensureActive()
                 Log.w(TAG, "could not load playlist", e)
-                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, ErrorMessages.UNKNOWN_PLAYLIST)
-                playlistFailed(failure.message, failure.detail)
+                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, Problem.UNKNOWN_PLAYLIST)
+                playlistFailed(failure.problem, failure.detail)
             } catch (e: PlaylistUnavailableException) {
                 coroutineContext.ensureActive()
                 Log.w(TAG, "playlist had no usable items", e)
-                playlistFailed(e.message.orEmpty(), null)
+                playlistFailed(e.problem, null)
             } catch (e: JSONException) {
                 coroutineContext.ensureActive()
                 Log.w(TAG, "could not read playlist metadata", e)
-                playlistFailed("Could not read this playlist.",
+                playlistFailed(Problem.PLAYLIST_ANSWER,
                     ErrorMessages.detail(e.message, errorType = e.javaClass.simpleName))
             }
         }
     }
 
-    private fun playlistFailed(message: String, detail: String?) =
-        _state.update { it.copy(loadingPlaylist = false, error = message, errorDetail = detail) }
+    private fun playlistFailed(problem: Problem, detail: String?) =
+        _state.update { it.copy(loadingPlaylist = false, error = problem, errorDetail = detail) }
 
     private fun options(settings: UiState) = DownloadOptions(settings.kind, settings.videoQuality, settings.overwrite,
         settings.folders.relativePath(settings.kind))
@@ -852,7 +885,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
     }
 
     /**
-     * The text for Copy error details. The yt-dlp version is read when asked, so building it never
+     * The text for Copy error details, which is always in English. The yt-dlp version is read when asked, so building it never
      * slows down the download itself.
      */
     suspend fun errorReport(message: String, detail: String?, link: String?, format: String?, step: FailedStep?,
@@ -876,8 +909,6 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         private const val PLAYLIST_PAGE = "playlist_page"
         private const val SETTINGS_PAGE = "settings_page"
         private const val VERSION_PAGE = "version_page"
-        /** How a saved single video's status starts. */
-        internal const val SAVED_TO = "Saved to "
         /** The settings file. Its name is listed in the backup rules, so keep it. */
         internal const val PREFS = "download_settings"
         private const val PREFERRED_KIND = "preferred_media_kind"

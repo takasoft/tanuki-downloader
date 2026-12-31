@@ -12,7 +12,8 @@ import java.util.zip.GZIPOutputStream
 
 /** One playlist item. The custom fields are the user's tag edits from the playlist page. */
 data class PlaylistEntry(
-    val title: String,
+    /** Null when the listing has none, see [name]. */
+    val title: String?,
     /** The canonical watch link, or null when the video can't be downloaded. */
     val url: String?,
     val customTitle: String? = null,
@@ -23,6 +24,14 @@ data class PlaylistEntry(
     val durationSeconds: Long? = null,
 ) {
     val videoId: String? get() = url?.substringAfter("v=")
+    /** What the page calls it. Without any title, that is its place in the playlist, from its [index]. */
+    internal fun name(index: Int, words: Words): String = customTitle ?: when {
+        title == null -> words.text(R.string.unnamed_song, index + 1)
+        // YouTube puts these in place of the title, and the app asks for them in English.
+        url == null && title == Playlist.PRIVATE -> words.text(R.string.private_video)
+        url == null && title == Playlist.DELETED -> words.text(R.string.deleted_video)
+        else -> title
+    }
     val edited: Boolean get() = customTitle != null || customArtist != null || customAlbum != null
 }
 
@@ -129,7 +138,8 @@ internal object Playlist {
     private val topic = Regex("""\s+-\s+Topic$""")
 
     /** What YouTube lists in place of the title. yt-dlp asks for English, so this doesn't depend on the phone. */
-    private val goneTitles = setOf("[Private video]", "[Deleted video]")
+    const val PRIVATE = "[Private video]"
+    const val DELETED = "[Deleted video]"
 
     /** Far longer than any upload. Larger numbers are mistakes. */
     private const val MAX_SECONDS = 31L * 24 * 60 * 60
@@ -148,9 +158,9 @@ internal object Playlist {
             val channel = entry?.channel()
             val duration = (entry?.opt("duration") as? Number)?.toLong()?.takeIf { it in 1..MAX_SECONDS }
             // Private and deleted videos keep their ID, but have nothing else.
-            val gone = title in goneTitles && channel == null && duration == null
+            val gone = (title == PRIVATE || title == DELETED) && channel == null && duration == null
             // Use only canonical YouTube video links, never URLs supplied by a playlist entry.
-            PlaylistEntry(title ?: "Item ${index + 1}", id?.takeUnless { gone }?.let { "https://www.youtube.com/watch?v=$it" },
+            PlaylistEntry(title, id?.takeUnless { gone }?.let { "https://www.youtube.com/watch?v=$it" },
                 channel = channel, durationSeconds = duration)
         }
         // An album lists no channel of its own, but all its songs have the same one.
@@ -201,7 +211,7 @@ internal data class SavedPlaylistPage(
             val entries = List(rows.length()) { index ->
                 val row = rows.getJSONArray(index)
                 fun text(at: Int) = row.opt(at) as? String
-                PlaylistEntry(row.getString(0), text(1)?.let(LinkParser::videoUrl), text(2), text(3), text(4), text(5),
+                PlaylistEntry(text(0), text(1)?.let(LinkParser::videoUrl), text(2), text(3), text(4), text(5),
                     (row.opt(6) as? Number)?.toLong())
             }
             fun choices(name: String, checked: Boolean) =

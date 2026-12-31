@@ -426,7 +426,7 @@ class DownloadPipelineTest {
             ]}
         """.trimIndent())
 
-        assertEquals(listOf("First song", "Item 2", "Nested playlist", "Second song"), playlist.entries.map { it.title })
+        assertEquals(listOf("First song", "Item 2", "Nested playlist", "Second song"), playlist.entries.mapIndexed { index, it -> it.name(index, AppWords(context)) })
         assertEquals(setOf(0, 3), playlist.selected(MediaKind.AUDIO))
         assertEquals(listOf("https://www.youtube.com/watch?v=bbbbbbbbbbb"), playlist.toggle(0, MediaKind.AUDIO)
             .selectedIndexed(MediaKind.AUDIO).map { it.second.url })

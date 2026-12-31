@@ -76,12 +76,12 @@ class PlaylistCompletionTest {
                     ui.waitFor("the app to finish the playlist", FINISH_LIMIT_MS) { item().takeIf { it.phase == Phase.Done } }
                 } catch (e: AssertionError) {
                     Thread.getAllStackTraces().forEach { (thread, stack) ->
-                        Log.e(TAG, "run ${run + 1} stuck at ${item().status}: $thread\n  ${stack.joinToString("\n  ")}")
+                        Log.e(TAG, "run ${run + 1} stuck at ${statusOf(item())}: $thread\n  ${stack.joinToString("\n  ")}")
                     }
                     throw e
                 }
                 val finished = SystemClock.elapsedRealtime()
-                assertEquals("Saved 3 of 3.", item().status)
+                assertEquals("Saved 3 of 3.", statusOf(item()))
                 ui.enterText("Paste a link or type words to search", "")
                 ui.scrollTo("Download queue")
                 ui.findLabel("Saved 3 of 3.", timeoutMs = SCREEN_LIMIT_MS)

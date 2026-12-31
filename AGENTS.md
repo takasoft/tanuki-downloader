@@ -29,6 +29,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   `Releases.kt` reads GitHub's answer, picks the version and file, and reads the notes' Markdown. `UpdateFiles.kt`
   has the requests, the checks of a downloaded APK, and the notes saved on the phone. `UpdatePage.kt` draws the banner
   and the pages.
+- `Problem.kt`: every message about something that went wrong, by name. `Words.kt` turns names, numbers, and sizes into texts
+  in the app's language. `OldHistory.kt` reads the English sentences that versions up to 2026.12.31-1333 saved.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
   runs the daily automatic yt-dlp update.
 - `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs
@@ -39,7 +41,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
 - `DownloadHistory.kt`: the saved download list. After the app stops, running items come back as Interrupted
   and waiting ones keep waiting.
-- `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, and
+- `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, including its status, and
   `EntryThumbnails.kt` loads its picture, from the saved file first.
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
@@ -56,6 +58,9 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - A failed cover art fetch or tag rewrite must never fail the download or lose the original.
 - No player, library, or audio analysis code. No accounts, cookies, analytics, or proprietary
   dependencies. Dependencies only from Google Maven and Maven Central.
+- Every text the user sees or hears needs English, Japanese, and Spanish in `strings.xml`, and follows the glossary in
+  [CONTRIBUTING.md](CONTRIBUTING.md#translations). Never save or compare a sentence. Keep a state or a `Problem` instead, and
+  don't rename those, because saved download lists have their names. Error details and reports stay in English.
 - No binaries in the repo except the Gradle wrapper jar, and no real media in tests or
   screenshots.
 - The app installs an update only after the user's tap on Update for that version, never while something downloads or

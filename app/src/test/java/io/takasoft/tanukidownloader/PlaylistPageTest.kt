@@ -49,7 +49,7 @@ class PlaylistPageTest {
         )
         assertEquals(9, page.entries.size)
         assertTrue(page.entries.all { it.channel == null && it.durationSeconds == null })
-        assertEquals(listOf("Item 4", "Item 5", "Item 6", "Item 7", "No ID", "Item 9"), page.entries.drop(3).map { it.title })
+        assertEquals(listOf("Item 4", "Item 5", "Item 6", "Item 7", "No ID", "Item 9"), page.entries.mapIndexed { index, it -> it.name(index, FileWords.english) }.drop(3))
         assertEquals(setOf(0, 1, 2, 3, 4), page.selected(audio))
         assertNull(page.title)
         assertNull(page.channel)
@@ -69,6 +69,9 @@ class PlaylistPageTest {
             entry(3).put("title", "[Private video]").put("duration", 60).put("channel", "A real upload"))
         assertEquals(4, page.entries.size)
         assertEquals(setOf(0, 3), page.selected(audio))
+        val names = FileWords.all.map { words -> page.entries.mapIndexed { index, it -> it.name(index, words) } }
+        assertEquals(listOf("Song 0", "[Private video]", "[Deleted video]", "[Private video]"), names[0])
+        assertEquals(listOf("Song 0", "[非公開動画]", "[削除された動画]", "[Private video]"), names[1])
         assertEquals(page, page.toggle(1, audio))
         assertEquals(setOf(0, 3), page.toggleShown(audio).toggleShown(audio).selected(audio))
         assertEquals(listOf(1, 4), page.selectedIndexed(audio).map { it.first + 1 })

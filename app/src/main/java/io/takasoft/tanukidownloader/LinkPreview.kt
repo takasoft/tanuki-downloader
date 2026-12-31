@@ -36,7 +36,7 @@ data class LinkPreview(
     /** yt-dlp is still reading the details. */
     val loadingDetails: Boolean = true,
     /** Why the details could not be read. Download is still offered, and it reports its own error. */
-    val error: String? = null,
+    val error: Problem? = null,
     val errorDetail: String? = null,
     /** Kinds of this video already in the save folders, so the screen can say so. */
     val savedKinds: Set<MediaKind> = emptySet(),

@@ -7,13 +7,13 @@ internal object DownloadNames {
     fun validFolder(subfolder: String): Boolean = subfolder.isBlank() ||
         subfolder.toByteArray().size <= 200 && subfolder.split('/').all { partError(it) == null }
 
-    fun titleError(title: String): String? = partError(title.trim())
+    fun titleError(title: String): Problem? = partError(title.trim())
 
-    private fun partError(value: String): String? = when {
-        value.isBlank() -> "Enter a name."
+    private fun partError(value: String): Problem? = when {
+        value.isBlank() -> Problem.NO_NAME
         value != value.trim() || value.startsWith('.') || value.endsWith('.') || forbidden.containsMatchIn(value) ->
-            "Use a visible name without slashes or other reserved characters."
-        value.toByteArray().size > 120 -> "Use a shorter name."
+            Problem.BAD_NAME
+        value.toByteArray().size > 120 -> Problem.LONG_NAME
         else -> null
     }
 

@@ -10,6 +10,8 @@ import kotlinx.coroutines.runBlocking
 
 /** Error output captured from yt-dlp 2026.12.12, as youtubedl-android passes it on. */
 class ErrorMessagesTest {
+    private val english = FileWords.english
+
     // What yt-dlp prints when a download runs out of retries. The carriage return hid the message.
     private val gaveUp = "WARNING: [youtube] Some formats may be missing\n" +
         "ERROR: \r[download] Got error: 1000 bytes read, 199000 more expected. Giving up after 10 retries\n"
@@ -18,9 +20,9 @@ class ErrorMessagesTest {
         val failure = ErrorMessages.describe(gaveUp, FailedStep.DOWNLOAD)
         assertEquals("ERROR: [download] Got error: 1000 bytes read, 199000 more expected. Giving up after 10 retries",
             failure.detail)
-        assertTrue(failure.message.startsWith("The connection dropped during the download"))
+        assertTrue(english.text(failure.problem).startsWith("The connection dropped during the download"))
         val serverError = "ERROR: \r[download] Got error: HTTP Error 503: Service Unavailable. Giving up after 10 retries"
-        assertTrue(ErrorMessages.friendly(serverError).startsWith("YouTube's server stopped responding"))
+        assertTrue(friendly(serverError).startsWith("YouTube's server stopped responding"))
     }
 
     @Test fun aBareErrorFallsBackToEarlierLinesAndNamesTheStep() {
@@ -29,9 +31,9 @@ class ErrorMessagesTest {
             errorType = "YoutubeDLException")
         assertEquals(listOf("ERROR: (yt-dlp gave no message)", "Earlier output:",
             "WARNING: [youtube] SIsm0N18AIc: nsig extraction failed", "Error type: YoutubeDLException"),
-            failure.detail.lines())
+            failure.detail!!.lines())
         assertEquals("Download failed while converting. The reason isn't clear. " +
-            "Tap Retry. If it keeps failing, use Copy error details to report it.", failure.message)
+            "Tap Retry. If it keeps failing, use Copy error details to report it.", english.text(failure.problem))
 
         // With nothing before it, the run's own output explains what was happening.
         val output = listOf("[download]  40.0% of 3.10MiB", "[download] Got error: timed out. Retrying (1/10)...",
@@ -62,7 +64,7 @@ class ErrorMessagesTest {
         assertEquals("Error type: CanceledException",
             ErrorMessages.describe(null, FailedStep.DOWNLOAD, errorType = "CanceledException").detail)
         assertEquals("No error text was given while saving.", ErrorMessages.describe("", FailedStep.SAVE).detail)
-        assertTrue(ErrorMessages.describe("ERROR:", null, output = listOf("[download] 10%")).detail.contains("[download] 10%"))
+        assertTrue(ErrorMessages.describe("ERROR:", null, output = listOf("[download] 10%")).detail!!.contains("[download] 10%"))
     }
 
     @Test fun veryLongOutputIsBounded() {
@@ -95,19 +97,19 @@ class ErrorMessagesTest {
     }
 
     @Test fun recognizedCausesSayWhatToDo() {
-        assertTrue(ErrorMessages.friendly("ERROR: [youtube] x: HTTP Error 429: Too Many Requests").contains("limiting"))
-        assertTrue(ErrorMessages.friendly("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+        assertTrue(friendly("ERROR: [youtube] x: HTTP Error 429: Too Many Requests").contains("limiting"))
+        assertTrue(friendly("ERROR: unable to download video data: HTTP Error 403: Forbidden")
             .startsWith("YouTube refused"))
         // A blocked web page is still a network problem, not a refused download.
-        assertTrue(ErrorMessages.friendly("ERROR: [generic] Unable to download webpage: HTTP Error 403").startsWith("Network"))
-        assertTrue(ErrorMessages.friendly("ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe")
+        assertTrue(friendly("ERROR: [generic] Unable to download webpage: HTTP Error 403").startsWith("Network"))
+        assertTrue(friendly("ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe")
             .startsWith("Couldn't convert"))
-        assertTrue(ErrorMessages.friendly("yt-dlp finished but produced no file").contains("no file was made"))
+        assertTrue(friendly("yt-dlp finished but produced no file").contains("no file was made"))
         // Captured on the emulator when the server closed the connection before sending any data.
         val noData = ErrorMessages.describe(
             "WARNING: [generic] Falling back on generic information extractor\n\n\nERROR: Did not get any data blocks\n",
             FailedStep.DOWNLOAD)
-        assertTrue(noData.message.startsWith("The connection dropped"))
+        assertTrue(english.text(noData.problem).startsWith("The connection dropped"))
         assertEquals("ERROR: Did not get any data blocks", noData.detail)
     }
 

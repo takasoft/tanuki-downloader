@@ -101,6 +101,9 @@ androidComponents {
     }
 }
 
+/** Each one needs a `values-<language>` folder. English is in `values`. The app and its tests have the same list. */
+val languages = listOf("en", "ja", "es")
+
 android {
     namespace = "io.takasoft.tanukidownloader"
     compileSdk = 35
@@ -114,7 +117,10 @@ android {
         // Seconds since 2020, so every later build installs over an earlier one.
         versionCode = Math.toIntExact(buildTime.epochSecond - versionEpoch.epochSecond)
         versionName = appVersion
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "io.takasoft.tanukidownloader.EnglishTestRunner"
+        // The languages of the app's own texts. The libraries have many more. With those, a phone set to French and
+        // then Spanish would get English here, because Android would take the app for a French one.
+        resourceConfigurations += languages
     }
 
     signingConfigs {
@@ -147,6 +153,21 @@ android {
     // Device tests normally run against debug. `-Ptanuki.testBuildType=release` runs them against the
     // shrunk release build instead (which then needs signing settings to install).
     testBuildType = if (releaseDeviceTests) "release" else "debug"
+
+    // Lists the languages for Android 13 and newer, which let the user pick one just for this app.
+    androidResources { generateLocaleConfig = true }
+
+    lint {
+        // Every text needs all languages, with the same placeholders. Lint can't see texts in Compose code, so
+        // TranslationsTest looks for those.
+        error += listOf("MissingTranslation", "ExtraTranslation", "MissingQuantity", "ImpliedQuantity", "UnusedQuantity",
+            "StringFormatInvalid", "StringFormatMatches", "StringFormatCount", "HardcodedText", "SetTextI18n", "UnusedResources")
+    }
+
+    // Download lists that released versions saved. The unit tests and the device tests read the same files.
+    sourceSets {
+        for (tests in listOf("test", "androidTest")) getByName(tests).resources.srcDir("src/savedHistory")
+    }
 
     // Lets the build that device tests run against reach the test's local fixture server over plain
     // HTTP on 127.0.0.1. Phone APKs never include it.
@@ -185,6 +206,9 @@ android {
         buildConfig = true
     }
 }
+
+// The unit tests read the texts and look for forgotten ones in the code, so they run again when only those change.
+tasks.withType<Test>().configureEach { inputs.dir("src/main").withPathSensitivity(PathSensitivity.RELATIVE) }
 
 dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid")

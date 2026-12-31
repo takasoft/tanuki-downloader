@@ -177,13 +177,13 @@ abstract class Journey {
     protected fun pickPlayer(label: String, button: String) {
         fun listed(name: String) = ui.nodes().firstOrNull { it.text?.toString() == name }
         ui.waitFor("Android to ask which player to use") {
-            Unit.takeIf { ui.exists("Just once") && ui.exists("Always") && PLAYERS.any { listed(it) != null } }
+            Unit.takeIf { ANSWERS.values.all { ui.exists(ui.systemText(it)) } && PLAYERS.any { listed(it) != null } }
         }
         listed(label)?.let { node ->
             val entry = generateSequence(node) { it.parent }.first { it.isClickable }
             assertTrue("Could not choose $label", entry.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         }
-        ui.click(button)
+        ui.click(ui.systemText(ANSWERS.getValue(button)))
     }
 
     /** Checks what the stand-in player reported about [saved], then goes back to the app. */
@@ -228,11 +228,16 @@ abstract class Journey {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     protected companion object {
+        /** What Android calls these two buttons in its own code. */
+        val ANSWERS = mapOf("Just once" to "activity_resolver_use_once", "Always" to "activity_resolver_use_always")
         val PLAYERS = listOf("Test player A", "Test player B")
         const val FIRST_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer"
         const val SECOND_PLAYER = "io.takasoft.tanukidownloader.StandInPlayer\$Second"
     }
 }
+
+/** What the queue says about [item] in the app's language. */
+internal fun statusOf(item: DownloadItem) = EntryDetails.status(item, AppWords(InstrumentationRegistry.getInstrumentation().targetContext))
 
 /** Ends what lives as long as the app, like a stop by Android would. */
 internal suspend fun forgetApp() {

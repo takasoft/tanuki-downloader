@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class LogicTest {
+    private val english = FileWords.english
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun customFoldersStayInsideTheMediaDirectory() {
@@ -41,7 +42,7 @@ class LogicTest {
     }
 
     private fun valid(text: String) = (LinkParser.parse(text) as LinkResult.Valid).url
-    private fun invalid(text: String?) = (LinkParser.parse(text) as LinkResult.Invalid).reason
+    private fun invalid(text: String?) = english.text((LinkParser.parse(text) as LinkResult.Invalid).reason)
 
     @Test fun youtubeSearchEncodesTheQueryAndDoesNotTreatResultsAsDownloadable() {
         assertNull(YouTubeSearch.resultsUrl("   "))
@@ -174,20 +175,20 @@ class LogicTest {
     }
 
     @Test fun mapsYtDlpErrorsToFriendlyMessages() {
-        assertTrue(ErrorMessages.friendly("ERROR: [youtube] x: Private video. Sign in").contains("private"))
-        assertTrue(ErrorMessages.friendly("ERROR: [youtube] x: Video unavailable").contains("unavailable"))
-        assertTrue(ErrorMessages.friendly("ERROR: This video is DRM protected").contains("DRM"))
-        assertTrue(ErrorMessages.friendly("ERROR: Unable to download webpage: <urlopen error>").startsWith("Network"))
+        assertTrue(friendly("ERROR: [youtube] x: Private video. Sign in").contains("private"))
+        assertTrue(friendly("ERROR: [youtube] x: Video unavailable").contains("unavailable"))
+        assertTrue(friendly("ERROR: This video is DRM protected").contains("DRM"))
+        assertTrue(friendly("ERROR: Unable to download webpage: <urlopen error>").startsWith("Network"))
     }
 
     @Test fun signInCheckDoesNotSuggestAnUpdate() {
-        val message = ErrorMessages.friendly("ERROR: Sign in to confirm you're not a bot")
+        val message = friendly("ERROR: Sign in to confirm you're not a bot")
         assertTrue(message.contains("doesn't sign in"))
         assertTrue("An update does not bypass sign-in checks", "update" !in message.lowercase())
     }
 
     @Test fun unavailableFormatSuggestsSwitchingMediaType() {
-        val message = ErrorMessages.friendly("ERROR: Requested format is not available")
+        val message = friendly("ERROR: Requested format is not available")
         assertTrue(message.contains("switching between video and audio"))
     }
 
@@ -300,10 +301,10 @@ class LogicTest {
     @Test fun playlistErrorsAreSpecificAndKeepYtDlpsMessage() {
         val raw = "WARNING: [youtube:tab] YouTube Music is not directly supported.\n" +
             "ERROR: [youtube:tab] RDATgi: YouTube said: This playlist type is unviewable.\n"
-        assertTrue(ErrorMessages.friendly(raw).contains("doesn't let apps open this kind of playlist"))
+        assertTrue(friendly(raw).contains("doesn't let apps open this kind of playlist"))
         assertEquals("ERROR: [youtube:tab] RDATgi: YouTube said: This playlist type is unviewable.", ErrorMessages.detail(raw))
-        assertTrue(ErrorMessages.friendly("ERROR: The playlist does not exist.").contains("doesn't exist"))
-        assertEquals("Could not load this playlist.", ErrorMessages.friendly("ERROR: something new", "Could not load this playlist."))
+        assertTrue(friendly("ERROR: The playlist does not exist.").contains("doesn't exist"))
+        assertEquals(Problem.UNKNOWN_PLAYLIST, ErrorMessages.friendly("ERROR: something new", Problem.UNKNOWN_PLAYLIST))
     }
 
     @Test fun pastedLinksStartButTypingAndSearchWordsDoNot() {
@@ -385,13 +386,14 @@ class LogicTest {
             "https://www.youtube.com/watch?v=aaaaaaaaaaa",
             "https://www.youtube.com/watch?v=bbbbbbbbbbb",
         ), plan.urls)
-        assertEquals(5, plan.notices.size)
-        assertTrue(plan.notices[0].startsWith("https://vimeo.com/123: Only YouTube"))
-        assertTrue(plan.notices[1].contains("Paste the playlist on its own"))
-        assertTrue(plan.notices[2].contains("video or playlist"))
-        assertTrue(plan.notices[3].contains("Duplicate"))
-        assertTrue(plan.notices[4].contains("Already in the queue"))
-        assertTrue(plan.summary.startsWith("Queued 2 downloads in order. Skipped 5:"))
+        val notices = plan.skipped.map { "${it.link}: ${english.text(it.reason)}" }
+        assertEquals(5, notices.size)
+        assertTrue(notices[0].startsWith("https://vimeo.com/123: Only YouTube"))
+        assertTrue(notices[1].contains("Paste the playlist on its own"))
+        assertTrue(notices[2].contains("video or playlist"))
+        assertTrue(notices[3].contains("Duplicate"))
+        assertTrue(notices[4].contains("Already in the queue"))
+        assertEquals("Queued 2 downloads in order. Skipped 5:\n" + notices.joinToString("\n") { "• $it" }, english.text(plan.result()))
     }
 
     @Test fun singleLinksAndPlaylistsAloneAreNotBatches() {
@@ -400,13 +402,13 @@ class LogicTest {
         assertTrue(!DownloadBatch.isBatch(null))
         val rejected = DownloadBatch.plan("https://vimeo.com/1 https://example.com/2")
         assertTrue(rejected.urls.isEmpty())
-        assertTrue(rejected.summary.startsWith("Nothing was queued. Skipped 2:"))
+        assertTrue(english.text(rejected.result()).startsWith("Nothing was queued. Skipped 2:"))
         // Downloading a link whose video only waits starts that entry. Adding it again is a duplicate.
         val waiting = DownloadBatch.plan("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb", setOf("aaaaaaaaaaa"), setOf("aaaaaaaaaaa"))
         assertEquals(listOf("aaaaaaaaaaa"), waiting.started)
-        assertEquals("Queued 2 downloads in order.", waiting.summary)
-        assertTrue(DownloadBatch.plan("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb", setOf("aaaaaaaaaaa"))
-            .summary(wait = true).startsWith("Added 1 download to the queue. Skipped 1:"))
+        assertEquals("Queued 2 downloads in order.", english.text(waiting.result()))
+        assertTrue(english.text(DownloadBatch.plan("https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb", setOf("aaaaaaaaaaa"))
+            .result(wait = true)).startsWith("Added 1 download to the queue. Skipped 1:"))
     }
 
     @Test fun sequentialQueueRunsInOrderAndIsolatesFailureAndCancellation() = runBlocking {

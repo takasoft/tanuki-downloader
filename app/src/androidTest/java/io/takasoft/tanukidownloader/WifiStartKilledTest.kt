@@ -87,7 +87,7 @@ class WifiStartKilledTest {
             val record = DownloadHistory.decode(history.readText()).single()
             assertEquals(id, LinkParser.videoId(record.url))
             assertEquals(record.toString(), Phase.Done, record.phase)
-            assertEquals("Already downloaded", record.status)
+            assertEquals("Already downloaded", statusOf(record.toItem()))
             val opened = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
             assertTrue("it must be done before this test started the app", checkNotNull(record.finishedAt) < opened)
         } finally {

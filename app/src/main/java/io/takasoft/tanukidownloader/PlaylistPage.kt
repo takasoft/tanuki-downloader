@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -100,6 +102,7 @@ internal fun PlaylistPage(
     onDownload: () -> Unit,
     onAddToQueue: () -> Unit,
 ) {
+    val words = rememberWords()
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -153,9 +156,11 @@ internal fun PlaylistPage(
 
     editing?.let { index ->
         playlist.entries.getOrNull(index)?.let { entry ->
-            EditTagsDialog(entry.customTitle ?: entry.title, entry.customArtist.orEmpty(), entry.customAlbum.orEmpty(),
+            val name = entry.name(index, words)
+            EditTagsDialog(name, entry.customArtist.orEmpty(), entry.customAlbum.orEmpty(),
                 onDismiss = { editing = null }, onSave = { title, artist, album ->
-                    onTags(index, title, artist, album)
+                    // The app's own name for a song without a title must not end up in its file.
+                    onTags(index, if (entry.title == null && title == name) entry.customTitle.orEmpty() else title, artist, album)
                     editing = null
                 })
         }
@@ -163,8 +168,9 @@ internal fun PlaylistPage(
     if (leaving) {
         AlertDialog(
             onDismissRequest = { leaving = false },
+            properties = roomyDialog(),
             title = { Text(stringResource(R.string.leave_playlist)) },
-            text = { Text(stringResource(R.string.leave_playlist_text)) },
+            text = { Text(stringResource(R.string.leave_playlist_text), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.leave)) } },
             dismissButton = { TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.stay)) } },
         )
@@ -276,7 +282,7 @@ private fun PlaylistRow(
     onEdit: (Int) -> Unit,
 ) {
     val available = entry.url != null
-    val title = entry.customTitle ?: entry.title
+    val title = entry.name(index, rememberWords())
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // Large text needs the row's full width, so the picture moves above it.
     val stacked = LocalDensity.current.fontScale >= 1.5f
@@ -343,19 +349,20 @@ private fun BottomBar(
                 Text(when {
                     selected > 0 -> stringResource(R.string.playlist_download_count, selected)
                     named > 0 -> stringResource(R.string.playlist_add_name)
-                    else -> stringResource(R.string.playlist_download)
+                    else -> stringResource(R.string.download)
                 })
             }
         }
     }
     Surface(tonalElevation = 3.dp) {
-        // One line on a phone on its side, where height is scarce.
+        // One line on a phone on its side, where height is scarce. Large text needs a second one.
         if (LocalConfiguration.current.screenWidthDp >= 600) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 FormatPicker(kind, quality, onKind, onQuality)
-                Text(count, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
-                actions(Modifier)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(count, modifier = Modifier.align(Alignment.CenterVertically))
+                    actions(Modifier)
+                }
             }
         } else {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -400,4 +407,4 @@ private fun FormatPicker(kind: MediaKind, quality: VideoQuality, onKind: (MediaK
 @Composable
 private fun formatText(kind: MediaKind, quality: VideoQuality): String =
     if (kind == MediaKind.AUDIO) stringResource(R.string.format_audio)
-    else stringResource(R.string.format_video, if (quality == VideoQuality.AUTO) stringResource(R.string.quality_auto) else quality.label)
+    else stringResource(R.string.format_video, rememberWords().quality(quality))

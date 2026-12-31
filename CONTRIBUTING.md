@@ -90,6 +90,54 @@ For the tests of the app's own updates, the gate makes a newer APK from the fini
 together with one that has another signature. The releases in those tests are made up and come from the test's own
 server. No automated test may ask the real GitHub.
 
+The device tests look for English texts. Their runner, `EnglishTestRunner`, sets the app to English for as long as they run,
+so the device can be in any language. Before Android 13 an app can't have its own language, so an older device has to be in
+English itself. `LanguageJourneyTest` goes through the screens in Japanese and Spanish. With `-e screenshots true` it also
+saves pictures of every screen in all languages, with normal and large text, in the app's external files folder under
+`languages`.
+
+## Translations
+
+The app's texts are in `app/src/main/res/values` (English), `values-ja` (Japanese), and `values-es` (Spanish). Corrections
+from native speakers are very welcome.
+
+- Every new text needs all three languages. Lint fails without them, and `TranslationsTest` looks for texts that were
+  written into the code.
+- Keep states and names of problems in the code and in saved data, never sentences. `Words.kt` and `EntryDetails.kt` make the
+  sentence when it is shown, so everything follows a change of the language. See `Problem.kt`.
+- Write whole sentences with placeholders, and plurals where a count changes the words. Don't join pieces.
+- English stays English in logs, in the details of an error and the report that **Copy error details** makes, in yt-dlp's own
+  words, and in release notes. The app also asks yt-dlp for English, because it recognizes YouTube's messages by their words.
+- Names of files, folders, and tags never depend on the language. Neither do **Tanuki Downloader**, yt-dlp, GitHub, YouTube,
+  M4A, and MP4.
+- Japanese: short and polite (です and ます), with names of buttons in 「」. Spanish: neutral, for Latin America and Spain,
+  with an informal *tú* and no regional words, for example *video*, *teléfono*, and *ajustes*.
+- Look at new texts in Spanish and with 200% text, in portrait and landscape.
+
+| English | Japanese | Spanish |
+| --- | --- | --- |
+| Queue | キュー | cola |
+| Waiting (needs Start or Wi-Fi) | 待機中 | en espera |
+| Queued (starts by itself) | 順番待ち | en cola |
+| Playlist | 再生リスト | lista, lista de reproducción |
+| Mix | ミックス | mix |
+| Preview | プレビュー | vista previa |
+| Convert | 変換 | convertir |
+| Overwrite | 上書き | sobrescribir |
+| Download | ダウンロード | descargar, descarga |
+| Start | 開始 | empezar |
+| Retry | 再試行 | reintentar |
+| Remove (from the list) | 一覧から削除 | quitar |
+| Tags | タグ | etiquetas |
+| Link | リンク | enlace |
+| Folder | フォルダ | carpeta |
+| Settings | 設定 | ajustes |
+| Update | 更新 | actualizar, actualización |
+| Phone | スマートフォン | teléfono |
+
+To add a language, add its folder and its code to `languages` in `app/build.gradle.kts`, and to `FileWords.all` in the unit tests.
+Android's list of languages is made from the folders.
+
 ## Releases
 
 The app reads its updates from this repository's releases, so their names and texts matter:

@@ -86,6 +86,8 @@ internal fun SettingsPage(
     onCheckDaily: (Boolean) -> Unit,
     onTestVersions: (Boolean) -> Unit,
     onVersionPage: (VersionPage) -> Unit,
+    /** Opens Android's page with the languages of this app, or null before Android 13, which has none. */
+    onLanguage: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -136,6 +138,13 @@ internal fun SettingsPage(
                     onEdit = { onFolderDraft(it.takeIf { it != state.folders }) }, onSave = saveFolders)
             }
             HorizontalDivider()
+            if (onLanguage != null) {
+                Section(stringResource(R.string.language)) {
+                    Text(stringResource(R.string.language_text), Inset, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = onLanguage, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.choose_language)) }
+                }
+                HorizontalDivider()
+            }
             Section(stringResource(R.string.about)) {
                 AppVersion(update, onCheckForUpdates, onCheckDaily, onTestVersions, onVersionPage)
                 YtDlpVersion(state.ytDlpUpdate, onUpdateYtDlp)
@@ -146,10 +155,11 @@ internal fun SettingsPage(
     if (leaving && changed) {
         AlertDialog(
             onDismissRequest = { leaving = false },
+            properties = roomyDialog(),
             title = { Text(stringResource(R.string.leave_folders)) },
             text = {
                 Text(if (folders.valid) stringResource(R.string.leave_folders_text, folders.relativePath(MediaKind.AUDIO), folders.relativePath(MediaKind.VIDEO))
-                    else stringResource(R.string.leave_folders_invalid))
+                    else stringResource(R.string.leave_folders_invalid), Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
                 if (folders.valid) {
@@ -246,7 +256,7 @@ private fun FolderSettings(
         Text(stringResource(R.string.folders_not_saved), inset.semantics { liveRegion = LiveRegionMode.Polite }, muted,
             style = MaterialTheme.typography.bodyMedium)
     }
-    FlowRow(inset.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(inset.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Button(onClick = onSave, enabled = changed && valid) { Text(stringResource(R.string.save)) }
         if (changed) TextButton(onClick = { onEdit(saved) }) { Text(stringResource(R.string.undo_changes)) }
         TextButton(onClick = { onEdit(SaveFolders()) }, enabled = edited != SaveFolders()) { Text(stringResource(R.string.use_defaults)) }
@@ -277,7 +287,7 @@ private fun AppVersion(
     if (!update.canUpdate) {
         Text(stringResource(R.string.own_build), Inset, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (update.canUpdate) {
             OutlinedButton(onClick = onCheck, enabled = check?.running != true) {
                 Text(stringResource(if (check?.running == true) R.string.checking_for_updates else R.string.check_for_updates))

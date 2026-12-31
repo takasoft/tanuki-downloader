@@ -465,7 +465,7 @@ class LinkPreviewDeviceTest {
                 assertEquals("", vm.state.value.url)
             }
             instrumentation.runOnMainSync { vm.editUrl(several.joinToString("\n", transform = ::link)) }
-            assertEquals("Added 2 downloads to the queue.", vm.state.value.notice)
+            assertEquals("Added 2 downloads to the queue.", vm.state.value.notice?.let(AppWords(context)::text))
             val all = ids.values + several
             assertEquals(all.map { Phase.Waiting }, phases(all))
             assertEquals(before.size + all.size, vm.state.value.downloads.size)
@@ -489,7 +489,7 @@ class LinkPreviewDeviceTest {
                 assertFalse(Phase.Waiting in phases(listOf(id)))
             }
             instrumentation.runOnMainSync { vm.editUrl(several.joinToString("\n", transform = ::link)) }
-            assertEquals("Queued 2 downloads in order.", vm.state.value.notice)
+            assertEquals("Queued 2 downloads in order.", vm.state.value.notice?.let(AppWords(context)::text))
             assertFalse(Phase.Waiting in phases(several))
         } finally {
             waitFor(120_000) { Unit.takeIf { vm.state.value.downloads.all { it.finished || it.phase == Phase.Waiting } } }

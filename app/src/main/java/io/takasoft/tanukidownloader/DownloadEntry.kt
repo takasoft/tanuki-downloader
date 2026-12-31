@@ -1,7 +1,6 @@
 package io.takasoft.tanukidownloader
 
 import android.net.Uri
-import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -75,14 +74,14 @@ internal fun DownloadEntry(
     startOnWifi: Boolean = true,
     onStart: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     var expanded by rememberSaveable { mutableStateOf(false) }
     // Finished items show when they ended, which matters once the history spans days.
     val time = item.finishedAt.takeIf { item.finished }?.let {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it))
     }
-    val items = pluralStringResource(R.plurals.playlist_items, item.itemCount, item.itemCount)
-    val facts = EntryDetails.facts(item, size = { Formatter.formatShortFileSize(context, it) }, items = { items })
+    val words = rememberWords()
+    val english = rememberEnglish()
+    val facts = EntryDetails.facts(item, words)
     // A plain tap handler, because a clickable card would be read out as one long button. The arrow
     // does the same for TalkBack and keyboards.
     Card(Modifier.fillMaxWidth().testTag("download-${item.id}")
@@ -111,26 +110,20 @@ internal fun DownloadEntry(
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
-            // "Saved to <folder>" is in the details. Every other status matters right away.
             val saved = item.saved
-            if (item.phase == Phase.Waiting) {
-                Text(waitingStatus(item, startOnWifi), style = MaterialTheme.typography.bodyMedium)
-            } else if (item.status.isNotEmpty() &&
-                (saved == null || item.phase != Phase.Done || !item.status.startsWith(DownloadViewModel.SAVED_TO))) {
-                Text(item.status, style = MaterialTheme.typography.bodyMedium)
-            }
+            EntryDetails.status(item, words, startOnWifi)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             for ((count, text) in listOf(item.namedCount to R.plurals.playlist_named, item.unnamedCount to R.plurals.playlist_unnamed)) {
                 if (count > 0) Text(pluralStringResource(text, count, count), style = MaterialTheme.typography.bodyMedium)
             }
-            item.error?.let { error ->
-                ErrorText(error, item.errorDetail, MaterialTheme.colorScheme.error, report = {
-                    val format = formatName(item.kind, item.videoQuality)
-                    errorReport(error, item.errorDetail, item.url,
+            item.problem?.let { problem ->
+                ErrorText(problem, item.errorDetail, MaterialTheme.colorScheme.error, report = {
+                    val format = reportFormat(item.kind, item.videoQuality)
+                    errorReport(english.text(problem), item.errorDetail, item.url,
                         if (item.itemCount == 1) format else "$format playlist · ${item.itemCount} items", item.errorStep, item.finishedAt)
                 })
             }
             if (saved != null && item.fileMissing) {
-                Text("File missing", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.file_missing), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -148,13 +141,13 @@ internal fun DownloadEntry(
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (item.phase == Phase.Waiting) Button(onClick = onStart) { Text(stringResource(R.string.start)) }
                     if (item.phase == Phase.Queued || item.phase == Phase.Waiting) {
-                        OutlinedButton(onClick = onRemove) { Text("Remove") }
+                        OutlinedButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
                     } else if (item.canCancel) {
-                        OutlinedButton(onClick = onCancel) { Text("Cancel") }
+                        OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
                     }
                     if (saved != null && !item.fileMissing) {
                         Button(onClick = { onPlay(saved) }) { Text(stringResource(R.string.play)) }
-                        OutlinedButton(onClick = { onShare(saved) }) { Text("Share") }
+                        OutlinedButton(onClick = { onShare(saved) }) { Text(stringResource(R.string.share)) }
                     }
                     if (item.canConvert) {
                         OutlinedButton(onClick = onConvert) {
@@ -162,8 +155,8 @@ internal fun DownloadEntry(
                         }
                     }
                     if (item.finished) {
-                        if (item.canRetry) OutlinedButton(onClick = onRetry) { Text("Retry") }
-                        TextButton(onClick = onRemove) { Text("Remove") }
+                        if (item.canRetry) OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                        TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
                     }
                 }
                 IconButton(onClick = { expanded = !expanded }) {
@@ -173,19 +166,6 @@ internal fun DownloadEntry(
             }
         }
     }
-}
-
-/** What a waiting item waits for, and how much of a playlist is already done. */
-@Composable
-private fun waitingStatus(item: DownloadItem, startOnWifi: Boolean): String {
-    val reason = stringResource(when {
-        !startOnWifi -> R.string.waiting_for_start
-        // Added on Wi-Fi, so that connection doesn't start it.
-        item.heldOn != null -> R.string.waiting_for_next_wifi
-        else -> R.string.waiting_for_wifi
-    })
-    val done = item.savedCount + item.skippedCount
-    return if (done == 0) reason else reason + " " + stringResource(R.string.waiting_done, done, item.itemCount)
 }
 
 @Composable

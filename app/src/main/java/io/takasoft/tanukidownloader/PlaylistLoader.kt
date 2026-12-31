@@ -71,7 +71,7 @@ internal class PlaylistLoader(
         val probe = parse(fetch(PlaylistLinks.mixUrl(PlaylistLinks.PROBE_SEED, listId), 3))
         val first = probe.entries.mapNotNull { it.url?.let(LinkParser::videoId) }
             .firstOrNull { it != PlaylistLinks.PROBE_SEED }
-            ?: throw PlaylistUnavailableException("No songs were found in this mix.")
+            ?: throw PlaylistUnavailableException(Problem.MIX_EMPTY)
         return loadMix(first, listId)
     }
 
@@ -80,4 +80,4 @@ internal class PlaylistLoader(
             .let { it.copy(capped = it.entries.size >= PlaylistLinks.MIX_LIMIT) }
 }
 
-internal class PlaylistUnavailableException(message: String) : Exception(message)
+internal class PlaylistUnavailableException(val problem: Problem) : Exception(problem.name)

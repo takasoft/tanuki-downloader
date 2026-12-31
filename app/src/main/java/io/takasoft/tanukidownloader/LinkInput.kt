@@ -1,5 +1,7 @@
 package io.takasoft.tanukidownloader
 
+import androidx.annotation.StringRes
+
 /**
  * Decides what the link box does with its text.
  *
@@ -31,10 +33,11 @@ internal object LinkInput {
     }
 
     /** The line under the link box. It must stay true for the "Pasted or typed" preview setting and for "New links". */
-    fun hint(previewPasted: Boolean, queueLinks: Boolean): String = when {
-        previewPasted -> "Pasted links show a preview first. Nothing downloads until you tap Download."
-        queueLinks -> "Pasted links are added to the queue with the choices below."
-        else -> "Pasted links start downloading right away with the choices below."
+    @StringRes
+    fun hint(previewPasted: Boolean, queueLinks: Boolean): Int = when {
+        previewPasted -> R.string.hint_preview
+        queueLinks -> R.string.hint_queue
+        else -> R.string.hint_download
     }
 
     /** A single Enter keystroke. The link box is multi-line, so some keyboards send Enter as a newline. */
