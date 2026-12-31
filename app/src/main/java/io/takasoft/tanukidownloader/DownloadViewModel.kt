@@ -70,7 +70,12 @@ data class UiState(
     val settingsOpen: Boolean = false,
     /** What "Update yt-dlp now" is doing or did, until the settings page is closed. */
     val ytDlpUpdate: YtDlpUpdate? = null,
+    /** The page about the app's versions that is open. It covers everything else, also the settings. */
+    val versionPage: VersionPage? = null,
 )
+
+/** [UPDATE] offers a new version, [NEWS] shows once what an update brought, and [HISTORY] has the notes of recent versions. */
+enum class VersionPage { UPDATE, NEWS, HISTORY }
 
 enum class YtDlpUpdate { RUNNING, UPDATED, UP_TO_DATE, FAILED }
 
@@ -224,6 +229,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         queueLinks = preferences.getBoolean(QUEUE_LINKS, DEFAULT_QUEUE_LINKS),
         startOnWifi = queue.wifi.enabled,
         settingsOpen = handle[SETTINGS_PAGE] ?: false,
+        versionPage = handle.get<String>(VERSION_PAGE)?.let { saved -> VersionPage.entries.firstOrNull { it.name == saved } },
     ))
     val state = _state.asStateFlow()
     private val store = MediaStoreSaver(app)
@@ -305,7 +311,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
      * its preview when the setting is on, and a playlist or Mix always opens its review.
      */
     fun useLink(url: String) {
-        closeSettings()
+        closePages()
         openExternal(url, LinkSource.SEARCH, _state.value.previewSearch)
     }
 
@@ -314,7 +320,46 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         _state.update { it.copy(settingsOpen = true) }
     }
 
-    /** A link from another app does this too, so what it does is on screen. */
+    fun openVersionPage(page: VersionPage) {
+        handle[VERSION_PAGE] = page.name
+        _state.update { it.copy(versionPage = page) }
+    }
+
+    /** A check that the user started in the settings found a version. Nothing opens if they have left the settings since. */
+    fun showUpdate() {
+        val state = _state.value
+        if (state.settingsOpen && state.versionPage == null) openVersionPage(VersionPage.UPDATE)
+    }
+
+    fun closeVersionPage() {
+        handle[VERSION_PAGE] = null
+        _state.update { it.copy(versionPage = null) }
+    }
+
+    /** For a link from another app or a tap on the notification, so what it does is on screen. */
+    fun closePages() {
+        broughtHere = true
+        closeVersionPage()
+        closeSettings()
+    }
+
+    /** Whether something else than the launcher opened the app this time, such as a shared link. */
+    private var broughtHere = false
+
+    /** The screen was closed, and not only rebuilt. */
+    fun screenClosed() {
+        broughtHere = false
+    }
+
+    /** Shows what an update brought, unless that would cover something the user is doing. Returns whether it does. */
+    fun showNews(): Boolean {
+        val state = _state.value
+        if (broughtHere || state.versionPage != null || state.settingsOpen || state.playlist != null || state.loadingPlaylist ||
+            state.preview != null || state.url.isNotBlank()) return false
+        openVersionPage(VersionPage.NEWS)
+        return true
+    }
+
     fun closeSettings() {
         handle[SETTINGS_PAGE] = false
         _state.update { it.copy(settingsOpen = false, ytDlpUpdate = it.ytDlpUpdate.takeIf { update -> update == YtDlpUpdate.RUNNING }) }
@@ -404,7 +449,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
      */
     fun receiveShared(text: String?) {
         if (text.isNullOrBlank()) return
-        closeSettings()
+        closePages()
         val links = LinkParser.links(text)
         if (links.size > 1) {
             // Keep every link, one per line, so the batch plan can explain rejected ones on Download.
@@ -830,6 +875,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         private const val TAG = "TanukiDownloader"
         private const val PLAYLIST_PAGE = "playlist_page"
         private const val SETTINGS_PAGE = "settings_page"
+        private const val VERSION_PAGE = "version_page"
         /** How a saved single video's status starts. */
         internal const val SAVED_TO = "Saved to "
         /** The settings file. Its name is listed in the backup rules, so keep it. */

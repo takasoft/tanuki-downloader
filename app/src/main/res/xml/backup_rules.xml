@@ -7,7 +7,7 @@
     data_extraction_rules.xml, which covers Android 12 and later.
 -->
 <full-backup-content>
-    <!-- Download options and folders, parallel downloads, and the link preview settings. -->
+    <!-- Download options and folders, parallel downloads, and the settings for link previews and updates. -->
     <include domain="sharedpref" path="download_settings.xml" />
     <!-- The saved downloads list. -->
     <include domain="file" path="download-history.json" />

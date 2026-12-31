@@ -55,10 +55,14 @@ class PersistenceAcrossInstallTest {
                 vm.setPreviewPasted(false)
                 vm.setPreviewSearch(true)
                 vm.setQueueLinks(true)
+                vm.setStartOnWifi(false)
             }
         }
         DownloadHistoryStore(File(context.filesDir, DownloadHistory.FILE_NAME))
-            .write(DownloadHistoryDeviceTest.seedRecords() + keptRecord(saveSong()))
+            .write(DownloadHistoryDeviceTest.seedRecords() + keptRecord(saveSong()) + waitingRecord())
+        // The opposite of their defaults too. Without the daily check, nothing here asks GitHub.
+        context.getSharedPreferences("download_settings", Context.MODE_PRIVATE).edit()
+            .putBoolean(Updates.DAILY, false).putBoolean(Updates.TESTS, true).commit()
         flushPreferences()
     }
 
@@ -75,7 +79,13 @@ class PersistenceAcrossInstallTest {
             assertEquals(false, state.previewPasted)
             assertEquals(true, state.previewSearch)
             assertEquals(true, state.queueLinks)
+            assertEquals(false, state.startOnWifi)
+            instrumentation.runOnMainSync {
+                val updates = Updates.get(context).state.value
+                assertEquals(false to true, updates.daily to updates.tests)
+            }
             val byId = state.downloads.associateBy { it.id }
+            assertEquals(Phase.Waiting, byId.getValue(WAITING_ID).phase)
             val done = byId.getValue(DownloadHistoryDeviceTest.DONE_ID)
             assertEquals("History test song", done.title)
             assertEquals(Phase.Done, done.phase)
@@ -119,12 +129,16 @@ class PersistenceAcrossInstallTest {
                 vm.setPreviewPasted(DownloadViewModel.DEFAULT_PREVIEW_PASTED)
                 vm.setPreviewSearch(DownloadViewModel.DEFAULT_PREVIEW_SEARCH)
                 vm.setQueueLinks(DownloadViewModel.DEFAULT_QUEUE_LINKS)
+                vm.setStartOnWifi(DownloadViewModel.DEFAULT_START_ON_WIFI)
                 vm.remove(DownloadHistoryDeviceTest.DONE_ID)
                 vm.remove(DownloadHistoryDeviceTest.RUNNING_ID)
                 vm.remove(KEPT_ID)
+                vm.remove(WAITING_ID)
+                Updates.get(context).setTests(false)
             }
             Thread.sleep(500)
         }
+        context.getSharedPreferences("download_settings", Context.MODE_PRIVATE).edit().remove(Updates.DAILY).remove(Updates.TESTS).commit()
         flushPreferences()
     }
 
@@ -141,7 +155,7 @@ class PersistenceAcrossInstallTest {
         } finally {
             instrumentation.runOnMainSync { store.clear() }
             // Nothing else may write the history while the test does.
-            Downloads.forget()
+            forgetApp()
         }
     }
 
@@ -172,7 +186,13 @@ class PersistenceAcrossInstallTest {
         )
     }
 
+    /** Added to the queue. "Start on Wi-Fi" is off, so only Start would run it. */
+    private fun waitingRecord() = DownloadHistoryDeviceTest.seedRecords().last().copy(id = WAITING_ID, url = "https://youtu.be/ccccccccccc",
+        request = DownloadRequest(listOf(DownloadSource("https://youtu.be/ccccccccccc", null)), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, "Download/TanukiDownloader")),
+        phase = Phase.Waiting, status = "Waiting")
+
     private companion object {
+        const val WAITING_ID = "history-test-waiting"
         const val SONG_FILE = "Kept song [persistTst1].m4a"
         const val KEPT_ID = "history-test-kept"
         val FOLDERS = SaveFolders(audio = "PracticeSongs", video = "PracticeClips", videoRoot = VideoRoot.MOVIES)

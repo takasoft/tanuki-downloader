@@ -86,7 +86,40 @@ remove it again. One of them restarts the emulator.
 
 Emulators on one computer share its clipboard, so tests shouldn't rely on what is copied.
 
-Release APKs are kept on the maintainer's computer in `releases/`, which Git ignores.
+For the tests of the app's own updates, the gate makes a newer APK from the finished build and puts it on the device,
+together with one that has another signature. The releases in those tests are made up and come from the test's own
+server. No automated test may ask the real GitHub.
+
+## Releases
+
+The app reads its updates from this repository's releases, so their names and texts matter:
+
+1. Run the full gate on the commit, and build the release from the same commit.
+2. The tag is `v<version>`, for example `v2026.12.30-1914`. The version is the one in the APKs, and the app refuses
+   a file with another one.
+3. Attach these files. The app only offers a release whose file is there, up to 200 MB, and has the checksum that GitHub
+   adds by itself.
+
+   | File | What it is |
+   | --- | --- |
+   | `tanuki-downloader-<version>.apk` | arm64-v8a, for phones |
+   | `tanuki-downloader-<version>-x86_64.apk` | x86_64, for emulators |
+   | `tanuki-downloader.apk` | A copy of the arm64-v8a file, so links to this name keep working |
+
+4. Give every release a `## What's new` heading. Only the part below it, up to the next heading of the same level, is
+   shown in the app. Bold lines or smaller headings in it become the main changes in the banner. Without any, the first
+   points do. The app shows headings, bold, lists, code, and https links. Everything else appears as plain text. The
+   summary, install steps, and checksums go outside that part.
+5. Publish it as a **pre-release** first. Only people who turned on **Test versions** are offered it. Try the update on
+   a phone.
+6. If it works, turn off **Set as a pre-release** on the same release, with the same tag and files. Everyone gets
+   it then, and phones that have it already aren't offered it again. If it doesn't, delete the release. The app stops
+   offering it with its next check. Phones that installed it get the next version as usual.
+
+Notes can be corrected later. The app replaces its saved copy with each check. Don't change the files of a published
+release, and don't rename or move the repository, because the installed apps look for updates at this address only.
+
+Release APKs are also kept on the maintainer's computer in `releases/`, which Git ignores.
 
 ## Bundled FFmpeg
 

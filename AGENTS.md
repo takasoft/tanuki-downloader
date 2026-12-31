@@ -25,6 +25,10 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `SettingsPage.kt` draws every setting. Folder edits stay on the page until Save.
 - `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
   checked, and packs the page for Android to keep while the app is in the background.
+- `AppUpdate.kt`: the app's own updates, from the daily check to the installation, and when What's new shows.
+  `Releases.kt` reads GitHub's answer, picks the version and file, and reads the notes' Markdown. `UpdateFiles.kt`
+  has the requests, the checks of a downloaded APK, and the notes saved on the phone. `UpdatePage.kt` draws the banner
+  and the pages.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`
   runs the daily automatic yt-dlp update.
 - `Tagging.kt` builds FFmpeg tag commands and the playlist grouping text. `TagWriter.kt` runs
@@ -41,7 +45,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
   drives the UI. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
-  other app that Play and Share are tested with.
+  other app that Play and Share are tested with. `FakeReleases.kt` has made-up releases for the update tests.
 
 ## Rules
 
@@ -54,6 +58,11 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   dependencies. Dependencies only from Google Maven and Maven Central.
 - No binaries in the repo except the Gradle wrapper jar, and no real media in tests or
   screenshots.
+- The app installs an update only after the user's tap on Update for that version, never while something downloads or
+  converts, and only after every check in `UpdatePackage.fits`. Release notes and everything else from GitHub are
+  untrusted. No automated test may ask the real GitHub.
+- Release files, the `What's new` heading, and the pre-release step follow [CONTRIBUTING.md](CONTRIBUTING.md#releases),
+  because installed apps depend on them.
 - A plain checkout must build without any signing key.
 - The version is the UTC build time, set in `app/build.gradle.kts`. Never set one by hand. Only the
   release gate may repeat the time of its last test build, and Gradle refuses that in any other build.

@@ -54,6 +54,7 @@ abstract class Journey {
         server.redirectVideos()
         // Pictures come from the server too, or not at all. Nothing may ask the internet.
         TestHooks.previewBase = server.url("")
+        TestHooks.updateServer = server.url("")
     }
 
     private fun tearDown() {
@@ -61,6 +62,8 @@ abstract class Journey {
         TestHooks.videoSource = null
         TestHooks.previewBase = null
         TestHooks.playlistJson = null
+        TestHooks.updateServer = null
+        TestHooks.updateSigner = null
         server.close()
         remembered.restore()
         for ((kind, id) in created) {
@@ -132,7 +135,7 @@ abstract class Journey {
     /** Closes the app like a stop by Android would, so the next [launch] reads the saved queue again. */
     protected fun finishActivities() {
         closeScreens()
-        runBlocking { Downloads.forget() }
+        runBlocking { forgetApp() }
     }
 
     /** Closes every app screen and waits until they are destroyed. The app itself stays, with its downloads. */
@@ -231,6 +234,12 @@ abstract class Journey {
     }
 }
 
+/** Ends what lives as long as the app, like a stop by Android would. */
+internal suspend fun forgetApp() {
+    Updates.forget()
+    Downloads.forget()
+}
+
 /** Allows notifications, which Android only asks about since version 13. */
 internal fun grantNotifications() {
     if (Build.VERSION.SDK_INT < 33) return
@@ -263,23 +272,26 @@ internal fun assertNothingLeftBehind() {
 }
 
 /**
- * The app's download settings and download history. Journeys start from neither, so a choice made
+ * The app's download settings, download history, and what it knows about its own updates. Journeys start from neither, so a choice made
  * in one journey can't change the next, and the device's own values are put back afterwards.
  */
 internal class RememberedState(private val context: Context) {
-    private val names = listOf("download_settings")
+    private val names = listOf("download_settings", "updates")
     private val history = File(context.filesDir, DownloadHistory.FILE_NAME)
+    private val notes = File(context.filesDir, SavedReleases.FILE_NAME)
     private val saved = names.associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap() }
     private val savedHistory = history.takeIf { it.isFile }?.readBytes()
+    private val savedNotes = notes.takeIf { it.isFile }?.readBytes()
 
     fun clear() {
-        runBlocking { Downloads.forget() }
+        runBlocking { forgetApp() }
         names.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         history.delete()
+        notes.delete()
     }
 
     fun restore() {
-        runBlocking { Downloads.forget() }
+        runBlocking { forgetApp() }
         for ((name, values) in saved) {
             val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
             for ((key, value) in values) {
@@ -296,5 +308,6 @@ internal class RememberedState(private val context: Context) {
             edit.commit()
         }
         if (savedHistory == null) history.delete() else history.writeBytes(savedHistory)
+        if (savedNotes == null) notes.delete() else notes.writeBytes(savedNotes)
     }
 }

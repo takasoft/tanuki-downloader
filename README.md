@@ -71,6 +71,9 @@ These were made from generated test media, not real songs or videos.
   full details on the clipboard for a bug report.
 - **Japanese and other input methods.** Text being composed by the keyboard is never cut off
   or sent early.
+- **Updates in the app.** A banner tells you about a new version and its main changes. After a tap on
+  Update, the app downloads it, checks it, and installs it (see [App updates](#app-updates)). What's new
+  in the settings has the notes of recent versions, also offline.
 - **One settings page.** The gear button opens it. Switches and choices there apply right away.
 - **Settings that stay.** Settings and the download list survive app updates and are included
   in Android's backup. The downloaded files themselves are not part of the app backup.
@@ -106,6 +109,46 @@ start the app, so it can take a while in battery saver or if you rarely use the 
 mobile data and you added a download on Wi-Fi, it can take up to about an hour until the app notices a
 new connection. After **Force stop** in Android's settings nothing starts until you open the app again.
 
+## App updates
+
+When you open the app, it asks GitHub for a newer version, at most once a day. It never does that in the
+background. You can turn that off with **Check every day** in the settings, under **About**, and look by hand with
+**Check for updates**.
+
+- **You decide.** Nothing is downloaded before you tap **Update**, which shows the size. **Skip this version**
+  hides the banner until there is a newer one. Keep the app open while the update downloads. If Android stops
+  it, nothing is broken, and **Update** starts over.
+- **Your downloads come first.** The app closes to install an update, so it waits until downloads and
+  conversions are finished. Downloads that only wait in the queue stay there. If you leave the update's page
+  meanwhile, the app doesn't close by itself. The banner then has an **Install** button. Android needs a few seconds
+  after the app has closed. Then you can open the new version.
+- **What's new** shows once after an update, with the changes of every version you skipped, and at any time in
+  the settings. The notes are in English.
+- **Test versions** is a switch for trying new versions before everyone gets them. It is off by default. They can
+  have more problems.
+
+Android asks you once to allow this app to install updates. After that:
+
+| Android | Installing an update |
+| --- | --- |
+| 12 and newer | Usually without another question. Android can still ask |
+| 10 and 11 | Android asks each time |
+
+Before it installs a file, the app checks its size and its SHA-256 checksum, which GitHub lists for every release
+file. It also checks that the file is this app, is newer, is the version you were offered, and is signed with the same
+key as the installed one. A file that fails is deleted, and the app says so. Downloads only come from GitHub's own
+servers, over HTTPS.
+
+This works for the APKs from this project's [releases](https://github.com/takasoft/tanuki-downloader/releases).
+They are signed with the certificate that has this SHA-256 fingerprint:
+
+```text
+f0a38de508cfc554870adebb3cbb4372ca75bc7c0b1a0744802ce71bedce6cd1
+```
+
+If you build the app yourself, your copy has another signature, so Android can't update it with those files. It
+then doesn't look for updates, and only shows the release notes when you ask for them.
+
 ## Permitted use
 
 Only download content that you own or have permission to download, and follow the terms of
@@ -122,13 +165,15 @@ YouTube is a trademark of Google LLC.
 
 | Permission | Why |
 | --- | --- |
-| Internet | Downloads, previews, and yt-dlp updates |
+| Internet | Downloads, previews, and updates of the app and yt-dlp |
 | View network connections | To notice Wi-Fi |
 | Run at startup | Waiting downloads and the daily yt-dlp check go on after a restart |
 | Run user-initiated data transfer jobs | Long downloads on Wi-Fi while the app is closed, on Android 14 and newer |
 | Run foreground service | The same on Android 13 and older |
 | Prevent phone from sleeping | Used by Android's WorkManager library for the daily yt-dlp check |
 | Notifications | Progress of downloads that Wi-Fi started. Optional, on Android 13 and newer |
+| Install unknown apps | To install the app's own updates after you tap Update. Android asks you in its settings the first time. Everything else works without it |
+| Update apps without asking | Lets the app update itself without another question, on Android 12 and newer. It doesn't work for other apps |
 
 The app needs no storage permission, because Android lets it save into the shared folders and open its own files.
 
@@ -144,12 +189,14 @@ The app contacts these servers, and only for these reasons:
 | `www.youtube.com` | Link previews (through YouTube's public oEmbed page), and the video, playlist, and Mix pages that yt-dlp reads to download |
 | `i.ytimg.com` | Thumbnails for previews, cover art, entries in the download queue, and a playlist's page. The page asks for its cover and for the songs that are on screen, not for the whole list. Finished entries and saved songs use the picture in their own file, and only ask this server when the file has none or is gone |
 | YouTube's media servers | The video and audio files you download |
-| `api.github.com` and GitHub release downloads | Automatic yt-dlp updates, described below |
+| `api.github.com` | The daily look for a new version of the app, and automatic yt-dlp updates, described below |
+| `github.com` and `*.githubusercontent.com` | The files of those updates. The app's own are only downloaded after you tap Update |
 
 Search opens `https://www.youtube.com/results?search_query=...` in your browser or in the
 YouTube app, so that request comes from those apps, not from Tanuki Downloader. Preview
 requests identify the app as `TanukiDownloader/<version>`, where the version is the UTC time the
-app was built.
+app was built. So do the requests to GitHub for the app's own updates. As with any website, GitHub also sees your IP
+address and the time. The app sends nothing else, and no account is involved.
 
 ### Automatic yt-dlp updates
 
@@ -239,7 +286,9 @@ The version is the UTC time of the build, so nobody has to pick a number:
 
 Android's internal version code is the number of seconds from the start of 2020 (UTC) to the same
 moment. It always goes up, so a newer build installs over an older one signed with the same key.
-The APK file names carry the version too.
+The APK file names carry the version too. In a release they are `tanuki-downloader-<version>.apk` for phones and
+`tanuki-downloader-<version>-x86_64.apk` for emulators. `tanuki-downloader.apk` is a copy of the first one, so
+links to that name keep working.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for tests.
 

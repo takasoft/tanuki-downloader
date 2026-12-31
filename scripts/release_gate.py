@@ -18,8 +18,11 @@ build the whole app again. An APK that is already on the device, byte for byte, 
 All tests that can run together do, without moving animations, which are slow to draw on an emulator. The
 ones that need animations follow. Then come the tests that need something in between: killing the
 app during a tag write, a download, and a conversion, Wi-Fi connecting while the app is not running and
-after a restart of the emulator, installing the app again as an update, and a
-backup and restore. Restoring removes the app first, so that part runs on emulators only.
+after a restart of the emulator, installing the app again as an update, the app updating itself, and a
+backup and restore. The last two leave a newer version or remove the app first, so they run on emulators only.
+
+For the app's own updates, the gate makes two more APKs from the finished build: one with a higher version code,
+and the same one signed with a throwaway key, which the app must refuse. They are removed from the device at the end.
 
 No other app on the device is installed, changed, or removed. The test APK is removed at the end.
 
@@ -40,10 +43,12 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +58,7 @@ PACKAGE = "io.takasoft.tanukidownloader"
 TEST_PACKAGE = f"{PACKAGE}.test"
 RUNNER = f"{TEST_PACKAGE}/androidx.test.runner.AndroidJUnitRunner"
 ARTIFACTS = f"/sdcard/Android/data/{PACKAGE}/files/test-artifacts"
+UPDATES = "/data/local/tmp/tanuki-update-test"  # Apps can read files here, but not in a folder adb makes in theirs.
 LOCAL_TRANSPORT = "com.android.localtransport/.LocalTransport"
 OUTPUT = ROOT / "app" / "build" / "release-gate"
 WINDOWS = os.name == "nt"
@@ -404,6 +410,63 @@ def build(kind: str, abi: str, skip: bool, reuse: bool, out: Path) -> Build:
     return result(facts, "the app of the last build with new tests" if same_app else "new")
 
 
+def make_updates(sdk: Path, app: Path, out: Path) -> list[Path]:
+    """
+    Makes the update that the app installs in the tests: [app] with a version code of one day later. The app's code
+    is the same, so this takes seconds instead of another build. Returns it signed with the test key and with a new one.
+    """
+    tools = max((sdk / "build-tools").iterdir(), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
+    java = Path(os.environ["JAVA_HOME"]) / "bin"
+    suffix = ".exe" if WINDOWS else ""
+
+    def run(*command: object) -> None:
+        done = subprocess.run([str(c) for c in command], capture_output=True, text=True, errors="replace", **HIDDEN)
+        if done.returncode:
+            raise GateError(f"{Path(str(command[0])).name} failed: {(done.stdout + done.stderr).strip()[-500:]}")
+
+    work = out / "updates"
+    work.mkdir()
+    changed, aligned, other_key = work / "changed.zip", work / "aligned.zip", work / "other.keystore"
+    with zipfile.ZipFile(app) as source, zipfile.ZipFile(changed, "w") as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename == "AndroidManifest.xml":
+                data = with_later_version(data, 24 * 60 * 60)
+            target.writestr(entry, data, compresslevel=1)
+    run(tools / f"zipalign{suffix}", "-f", "-P", "16", "4", changed, aligned)
+    run(java / f"keytool{suffix}", "-genkeypair", "-keystore", other_key, "-storepass", "android", "-keypass", "android", "-alias",
+        "androiddebugkey", "-keyalg", "RSA", "-validity", "10000", "-dname", "CN=Someone Else")
+    results = []
+    for name, key in (("newer.apk", Path.home() / ".android" / "debug.keystore"), ("other-signer.apk", other_key)):
+        run(java / f"java{suffix}", "-jar", tools / "lib" / "apksigner.jar", "sign", "--ks", key, "--ks-pass", "pass:android",
+            "--ks-key-alias", "androiddebugkey", "--v4-signing-enabled", "false", "--out", work / name, aligned)
+        results.append(work / name)
+    for path in (changed, aligned, other_key):
+        path.unlink()
+    return results
+
+
+def with_later_version(manifest: bytes, seconds: int) -> bytes:
+    """An APK's binary manifest with a higher version code. Only its four bytes change."""
+    version_code = 0x0101021B  # android.R.attr.versionCode
+    result, names = bytearray(manifest), []
+    at = struct.unpack_from("<H", result, 2)[0]
+    while at < len(result):
+        kind, header, size = struct.unpack_from("<HHI", result, at)
+        if kind == 0x0180:  # The ids of the attribute names, in the order of the names.
+            names = list(struct.unpack_from(f"<{(size - header) // 4}I", result, at + header))
+        elif kind == 0x0102:  # The first element that starts is <manifest>.
+            start, length, count = struct.unpack_from("<HHH", result, at + header + 8)
+            for attribute in range(at + header + start, at + header + start + length * count, length):
+                name = struct.unpack_from("<I", result, attribute + 4)[0]
+                if name < len(names) and names[name] == version_code:
+                    struct.pack_into("<I", result, attribute + 16, struct.unpack_from("<I", result, attribute + 16)[0] + seconds)
+                    return bytes(result)
+            break
+        at += size
+    raise GateError("The manifest has no version code.")
+
+
 class Gate:
     def __init__(self, device: Device, build_: Build, out: Path, reuse: bool):
         self.device = device
@@ -412,9 +475,12 @@ class Gate:
         self.out = out
         self.results: list[Result] = []
         self.live: list[Result] = []
+        self.updates: list[Path] = []
 
     def install(self, apk: Path) -> None:
-        output = self.device.run("install", "-r", "-t", str(apk), timeout=600)
+        # The app's own update leaves a newer version on the emulator, which only allows going back when asked to.
+        downgrade = ["-d"] if self.device.is_emulator else []
+        output = self.device.run("install", "-r", "-t", *downgrade, str(apk), timeout=600)
         if "Success" not in output:
             hint = " The installed copy has another signature. Remove it yourself if you don't need its data." \
                 if "UPDATE_INCOMPATIBLE" in output else ""
@@ -434,6 +500,13 @@ class Gate:
         code = re.search(r"versionCode=(\d+)", self.device.shell(f"dumpsys package {PACKAGE}"))
         if code is None or int(code[1]) != self.build.version_code:
             raise GateError(f"The device has version code {code and code[1]}, not {self.build.version_code}.")
+
+    def push_updates(self) -> None:
+        self.updates = self.updates or make_updates(self.device.sdk, self.build.app, self.out)
+        self.device.shell(f"mkdir -p {UPDATES}")
+        for apk in self.updates:
+            self.device.run("push", str(apk), f"{UPDATES}/{apk.name}")
+        self.device.shell(f"chmod -R a+rX {UPDATES}")
 
     def instrument(self, part: str, arguments: dict[str, str], label: str = "", crash_expected: bool = False,
                    quiet: bool = False) -> list[Result]:
@@ -581,13 +654,28 @@ class Gate:
             finally:
                 self.device.shell("svc wifi enable; content delete --uri content://telephony/carriers --where \"name='TanukiTest'\"")
 
+    def self_update(self) -> bool:
+        """The app updates itself, after it was killed during the first try. Returns whether it is the new version now."""
+        test, argument = "SelfUpdateTest", "selfUpdate"
+        if not self.device.is_emulator:
+            self.results.append(Result(test, "skipped", 0, "it leaves a newer version, so it runs on emulators only"))
+            return False
+        # On a phone the user allows this in Android's settings, which the small emulator image doesn't have.
+        self.device.shell(f"appops set {PACKAGE} REQUEST_INSTALL_PACKAGES allow")
+        return self.step(test, argument, "kill", crash_expected=True) and \
+            self.step(test, argument, "install", crash_expected=True) and self.step(test, argument, "verify")
+
     def persistence(self) -> None:
-        """Settings and history after an update, and on an emulator also after a backup and restore."""
+        """Settings and history after an update, and on an emulator also after the app's own one, and a backup and restore."""
         test, argument = "PersistenceAcrossInstallTest", "tanukiPersistence"
         if not self.step(test, argument, "seed"):
             return
         self.install(self.build.app)
         self.step(test, argument, "verifyUpdate")
+        if self.self_update():
+            self.step(test, argument, "verifyUpdate")
+            # Android doesn't restore a backup of a newer version into an older one.
+            self.install(self.build.app)
         restore = f"{test}#settingsAndHistorySurvive [verifyRestore]"
         if not self.device.is_emulator:
             self.results.append(Result(restore, "skipped", 0, "it removes the app first, so it runs on emulators only"))
@@ -614,6 +702,7 @@ class Gate:
 
     def run_all(self, live: bool) -> None:
         self.install_both()
+        self.push_updates()
         listed = self.instrument("list", {"log": "true"}, quiet=True)
         say(f"Running {len(listed)} tests, some of them in steps")
         self.together("together", {"notAnnotation": f"{PACKAGE}.LiveNetwork,{PACKAGE}.SeparateRun"})
@@ -636,11 +725,15 @@ class Gate:
 
     def run_some(self, tests: str) -> None:
         self.install_both()
-        if "WifiStartKilledTest" in tests.split(","):
-            self.wifi_start()
-            tests = ",".join(t for t in tests.split(",") if t != "WifiStartKilledTest")
-            if not tests:
-                return
+        if "Update" in tests or "PersistenceAcrossInstallTest" in tests:
+            self.push_updates()
+        steps = {"WifiStartKilledTest": self.wifi_start, "SelfUpdateTest": self.self_update, "PersistenceAcrossInstallTest": self.persistence}
+        for test, run in steps.items():
+            if test in tests.split(","):
+                run()
+        tests = ",".join(t for t in tests.split(",") if t not in steps)
+        if not tests:
+            return
         names = ",".join(t if "." in t.split("#")[0] else f"{PACKAGE}.{t}" for t in tests.split(","))
         self.together("some", {"class": names})
 
@@ -746,6 +839,7 @@ def main() -> int:
                 else:
                     gate.run_all(args.live)
                 device.run("uninstall", TEST_PACKAGE)
+                device.shell(f"rm -rf {UPDATES}")
                 break
             except EmulatorDied as death:
                 deaths.append(str(death))

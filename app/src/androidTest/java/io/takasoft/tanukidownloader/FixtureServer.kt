@@ -29,15 +29,21 @@ import kotlin.concurrent.thread
  * downloaders resume with them, and closes each connection after one answer.
  */
 class FixtureServer : Closeable {
-    /** A finished answer. [body] is read when the answer is sent. */
-    class Response(val status: Int, val contentType: String, val length: Long, val body: () -> InputStream) {
+    /** A finished answer. [body] is read when the answer is sent. With a negative [length] it goes on until the client leaves. */
+    class Response(val status: Int, val contentType: String, val length: Long, val headers: Map<String, String> = emptyMap(),
+                   val body: () -> InputStream) {
         companion object {
             fun text(text: String, contentType: String = "text/plain; charset=utf-8", status: Int = 200): Response {
                 val bytes = text.toByteArray()
                 return Response(status, contentType, bytes.size.toLong()) { bytes.inputStream() }
             }
 
-            fun json(json: String, status: Int = 200) = text(json, "application/json; charset=utf-8", status)
+            fun json(json: String, status: Int = 200, headers: Map<String, String> = emptyMap()): Response {
+                val bytes = json.toByteArray()
+                return Response(status, "application/json; charset=utf-8", bytes.size.toLong(), headers) { bytes.inputStream() }
+            }
+
+            fun redirect(address: String) = Response(302, "text/html", 0, mapOf("Location" to address)) { ByteArray(0).inputStream() }
 
             fun bytes(bytes: ByteArray, contentType: String) =
                 Response(200, contentType, bytes.size.toLong()) { bytes.inputStream() }
@@ -144,11 +150,12 @@ class FixtureServer : Closeable {
             }
             status = 206
         }
-        val length = if (response.length > 0) end - start + 1 else 0
+        val length = if (response.length > 0) end - start + 1 else if (response.length < 0) Long.MAX_VALUE else 0
         val header = buildString {
             append("HTTP/1.1 $status ${reason(status)}\r\n")
             append("Content-Type: ${response.contentType}\r\n")
-            append("Content-Length: $length\r\n")
+            if (response.length >= 0) append("Content-Length: $length\r\n")
+            response.headers.forEach { (name, value) -> append("$name: $value\r\n") }
             append("Accept-Ranges: bytes\r\n")
             if (status == 206) append("Content-Range: bytes $start-$end/${response.length}\r\n")
             append("Connection: close\r\n\r\n")
