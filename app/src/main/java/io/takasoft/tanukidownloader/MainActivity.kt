@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.util.Date
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
     /** Counts taps on the progress notification. */
     private val queueRequests = MutableStateFlow(0)
     private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val updates by lazy { Updates.get(this) }
+    private val androidScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { updates.screenClosed() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -140,11 +143,39 @@ class MainActivity : ComponentActivity() {
                         if (event.source != LinkSource.PASTED) downloadScroll.showEntry(state.downloads, event.itemId)
                         vm.queueEventShown(event)
                     }
+                    val update by updates.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(update.screen) { update.screen?.let { openAndroidScreen(it) } }
+                    // Also when the notes only arrive after the start.
+                    LaunchedEffect(update.news, update.releases) {
+                        if (update.news && update.newsNotes.isNotEmpty() && vm.showNews()) updates.newsShown()
+                    }
                     val playlist = state.playlist
                     var folderDraft by rememberSaveable(stateSaver = FolderDraftSaver) { mutableStateOf(null) }
                     // Keeps the main screen's own state, such as opened entries, while a page covers it.
                     val screens = rememberSaveableStateHolder()
-                    if (state.settingsOpen) {
+                    LaunchedEffect(state.settingsOpen) {
+                        if (!state.settingsOpen) {
+                            screens.removeState("settings")
+                            updates.forgetCheck()
+                        }
+                    }
+                    val versionPage = state.versionPage
+                    if (versionPage != null) {
+                        AppVersionPage(
+                            page = versionPage,
+                            state = update,
+                            onUpdate = updates::update,
+                            onSkip = {
+                                updates.skip(it)
+                                vm.closeVersionPage()
+                            },
+                            onCancel = updates::cancel,
+                            onCheck = { updates.checkNow() },
+                            onAttend = updates::attend,
+                            onLink = ::openLink,
+                            onClose = vm::closeVersionPage,
+                        )
+                    } else if (state.settingsOpen) screens.SaveableStateProvider("settings") {
                         SettingsPage(
                             state = state,
                             folderDraft = folderDraft,
@@ -157,6 +188,11 @@ class MainActivity : ComponentActivity() {
                             onStartOnWifi = vm::setStartOnWifi,
                             onParallelDownloads = vm::setParallelDownloads,
                             onUpdateYtDlp = vm::updateYtDlp,
+                            update = update,
+                            onCheckForUpdates = { updates.checkNow(onFound = vm::showUpdate) },
+                            onCheckDaily = updates::setDaily,
+                            onTestVersions = updates::setTests,
+                            onVersionPage = vm::openVersionPage,
                             onClose = vm::closeSettings,
                         )
                     } else if (playlist != null) {
@@ -207,6 +243,14 @@ class MainActivity : ComponentActivity() {
                                     onDownloadPreview = vm::downloadPreview,
                                     onDismissLinkPreview = vm::dismissLinkPreview,
                                     errorReport = vm::errorReport,
+                                    banner = update.banner?.let { release ->
+                                        {
+                                            UpdateBanner(update, release, onOpen = { vm.openVersionPage(VersionPage.UPDATE) }, onUpdate = {
+                                                vm.openVersionPage(VersionPage.UPDATE)
+                                                updates.update(release)
+                                            }, onSkip = { updates.skip(release) })
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -219,10 +263,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Downloads.get(this).wifi.visible = true
+        updates.opened()
     }
 
     override fun onStop() {
         Downloads.get(this).wifi.visible = false
+        if (!isChangingConfigurations) vm.screenClosed()
         super.onStop()
     }
 
@@ -236,6 +282,26 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         asked.edit().putBoolean(ASKED, true).apply()
         askForNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Opens the settings or the question that an update needs from Android, once the app is in front. */
+    private suspend fun openAndroidScreen(screen: Intent) = lifecycle.withResumed {
+        updates.screenOpened()
+        try {
+            androidScreen.launch(screen)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Android has no screen for $screen", e)
+            updates.screenClosed()
+        }
+    }
+
+    private fun openLink(address: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "no app can open a link", e)
+            toast(getString(R.string.no_browser))
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -264,7 +330,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         when (intent.action) {
             SHOW_QUEUE -> {
-                vm.closeSettings()
+                vm.closePages()
                 queueRequests.value++
             }
             Intent.ACTION_SEND -> if (intent.type == "text/plain") {
@@ -372,6 +438,8 @@ internal fun DownloaderScreen(
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
         ErrorMessages.report(message, detail, link, format, step, BuildConfig.VERSION_NAME, null, failedAt)
     },
+    /** News about an update of the app, above everything else. */
+    banner: (@Composable () -> Unit)? = null,
 ) {
     val linkField = rememberSyncedFieldValue(state.url) { live().url }
     val url = linkField.value.text
@@ -395,6 +463,7 @@ internal fun DownloaderScreen(
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        banner?.let { item(key = "update") { it() } }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.bringIntoViewRequester(linkArea), verticalArrangement = Arrangement.spacedBy(8.dp)) {

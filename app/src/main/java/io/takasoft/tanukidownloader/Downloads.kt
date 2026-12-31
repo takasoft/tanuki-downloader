@@ -76,6 +76,10 @@ internal class Downloads private constructor(private val app: Application) {
     private val naming = Mutex()
     /** Items that are being stopped to wait for Wi-Fi again, unlike cancelled ones. */
     private val pausing = mutableSetOf<String>()
+    /** Installing an update ends the app, so nothing may start meanwhile. */
+    private val paused = MutableStateFlow(false)
+    /** What the user wanted to start in the meantime. After an update it is still there, waiting. */
+    private val startLater = mutableSetOf<String>()
     private val history = DownloadHistoryStore(File(app.filesDir, DownloadHistory.FILE_NAME))
     /** The items as last written to [history]. */
     private val written = MutableStateFlow(emptyList<DownloadItem>())
@@ -231,6 +235,7 @@ internal class Downloads private constructor(private val app: Application) {
     fun startOnWifi(connection: Connection) = begin(onWifi = true, connection::starts)
 
     private fun begin(onWifi: Boolean, which: (DownloadItem) -> Boolean) {
+        if (onWifi && paused.value) return
         val ids = items.value.filter { it.phase == Phase.Waiting && which(it) }.map { it.id }.toSet()
         change { items ->
             items.map {
@@ -266,6 +271,27 @@ internal class Downloads private constructor(private val app: Application) {
     /** Whether [id] can't go on because Wi-Fi started it and is gone. Its error is then only a consequence. */
     private fun lostWifi(id: String) = item(id)?.let { it.runsOnWifi && it.phase != Phase.Cancelling } == true && wifi.refresh().lost
 
+    // ---- while Android installs an update
+
+    /** Whether something would be cut off if the app ended now. Waiting items wouldn't. */
+    val busy: Boolean get() = items.value.any { !it.finished && it.phase != Phase.Waiting }
+
+    /** Keeps every item from starting until [resume]. Returns false, and changes nothing, while something runs. */
+    fun pause(): Boolean {
+        if (!busy) paused.value = true
+        return paused.value
+    }
+
+    fun resume() {
+        paused.value = false
+        val ids = startLater.toSet().also { startLater.clear() }
+        begin(onWifi = false) { it.id in ids }
+    }
+
+    suspend fun awaitResumed() {
+        paused.first { !it }
+    }
+
     // ---- running items
 
     /** Queues a failed, cancelled, or interrupted item again as a new item, with the same videos and settings. A conversion converts again. */
@@ -297,6 +323,11 @@ internal class Downloads private constructor(private val app: Application) {
     }
 
     private fun run(item: DownloadItem) {
+        if (paused.value) {
+            startLater += item.id
+            updateDownload(item.id) { it.copy(phase = Phase.Waiting, status = "Waiting") }
+            return
+        }
         val (sources, options, named) = checkNotNull(item.request)
         val converting = item.source == LinkSource.CONVERTED
         pausing.remove(item.id)

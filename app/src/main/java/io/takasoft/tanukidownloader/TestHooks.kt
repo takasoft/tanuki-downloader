@@ -30,6 +30,12 @@ internal object TestHooks {
     /** Answers instead of the yt-dlp update, which needs GitHub. */
     @Volatile var ytDlpUpdate: (() -> YoutubeDL.UpdateStatus)? = null
 
+    /** Replaces both `https://api.github.com` and `https://github.com` for the app's own updates. */
+    @Volatile var updateServer: String? = null
+
+    /** The fingerprint that counts as the project's own, so test builds take updates signed with the same test key. */
+    @Volatile var updateSigner: String? = null
+
     /** Changes the arguments of the app's own FFmpeg steps, so tests can make one slow or run without end. */
     @Volatile var ffmpegArguments: ((List<String>) -> List<String>)? = null
 

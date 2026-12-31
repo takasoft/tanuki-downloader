@@ -227,6 +227,8 @@ internal class WifiStart(private val app: Application, private val downloads: Do
         lateinit var hold: Job
         hold = scope.launch(start = CoroutineStart.LAZY) {
             downloads.historyLoaded.await()
+            // An update is about to end the app. The new version schedules the jobs again.
+            downloads.awaitResumed()
             if (enabled) downloads.startOnWifi(refresh())
             if (running()) {
                 Log.i(TAG, "$job holds the downloads that Wi-Fi started")

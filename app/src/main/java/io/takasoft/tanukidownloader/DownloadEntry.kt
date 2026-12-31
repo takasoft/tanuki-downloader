@@ -232,6 +232,8 @@ internal suspend fun LazyListState.showEntry(downloads: List<DownloadItem>, id: 
     val entry = layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
     val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
     if (entry != null && entry.offset >= 0 && entry.offset + entry.size <= end) return
-    // The link box and the queue's heading come first. The newest entry shows below its heading.
-    scrollToItem(if (index == 0) 1 else index + 2)
+    // The link box and the queue's heading come first, and sometimes news about an update. The newest entry shows
+    // below its heading.
+    val before = (layoutInfo.totalItemsCount - downloads.size).coerceAtLeast(2)
+    scrollToItem(if (index == 0) before - 1 else index + before)
 }

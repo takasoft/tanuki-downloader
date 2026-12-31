@@ -81,6 +81,11 @@ internal fun SettingsPage(
     onStartOnWifi: (Boolean) -> Unit,
     onParallelDownloads: (Int) -> Unit,
     onUpdateYtDlp: () -> Unit,
+    update: UpdateState,
+    onCheckForUpdates: () -> Unit,
+    onCheckDaily: (Boolean) -> Unit,
+    onTestVersions: (Boolean) -> Unit,
+    onVersionPage: (VersionPage) -> Unit,
     onClose: () -> Unit,
 ) {
     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -131,7 +136,10 @@ internal fun SettingsPage(
                     onEdit = { onFolderDraft(it.takeIf { it != state.folders }) }, onSave = saveFolders)
             }
             HorizontalDivider()
-            Section(stringResource(R.string.about)) { About(state.ytDlpUpdate, onUpdateYtDlp) }
+            Section(stringResource(R.string.about)) {
+                AppVersion(update, onCheckForUpdates, onCheckDaily, onTestVersions, onVersionPage)
+                YtDlpVersion(state.ytDlpUpdate, onUpdateYtDlp)
+            }
         }
     }
 
@@ -255,13 +263,49 @@ private fun FolderField(label: String, value: String, onChange: (String) -> Unit
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun About(update: YtDlpUpdate?, onUpdate: () -> Unit) {
+private fun AppVersion(
+    update: UpdateState,
+    onCheck: () -> Unit,
+    onDaily: (Boolean) -> Unit,
+    onTests: (Boolean) -> Unit,
+    onPage: (VersionPage) -> Unit,
+) {
+    val check = update.check
+    Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME), modifier = Inset)
+    if (!update.canUpdate) {
+        Text(stringResource(R.string.own_build), Inset, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (update.canUpdate) {
+            OutlinedButton(onClick = onCheck, enabled = check?.running != true) {
+                Text(stringResource(if (check?.running == true) R.string.checking_for_updates else R.string.check_for_updates))
+            }
+        }
+        OutlinedButton(onClick = { onPage(VersionPage.HISTORY) }) { Text(stringResource(R.string.whats_new)) }
+    }
+    if (!update.canUpdate) return
+    val problem = check?.problem
+    if (check?.running == false) {
+        val offered = update.offered
+        Text(when {
+            problem != null -> problemText(problem, check.until)
+            offered != null -> stringResource(R.string.update_available, offered.version)
+            else -> stringResource(R.string.up_to_date)
+        }, modifier = Inset.semantics { liveRegion = LiveRegionMode.Polite },
+            color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SwitchRow(stringResource(R.string.check_daily), stringResource(R.string.check_daily_text), update.daily, onDaily)
+    SwitchRow(stringResource(R.string.test_versions), stringResource(R.string.test_versions_text), update.tests, onTests)
+}
+
+@Composable
+private fun YtDlpVersion(update: YtDlpUpdate?, onUpdate: () -> Unit) {
     val context = LocalContext.current
     // Null until it is read, and empty while the copy that came with the app is in use.
     var version by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(update) { version = withContext(Dispatchers.IO) { YtDlpRuntime.updatedVersion(context) }.orEmpty() }
-    Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME), modifier = Inset)
     Explained(when (val name = version) {
         null -> stringResource(R.string.yt_dlp)
         "" -> stringResource(R.string.yt_dlp_bundled)
