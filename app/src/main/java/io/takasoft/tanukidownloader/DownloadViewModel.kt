@@ -66,7 +66,13 @@ data class UiState(
     val linkSource: LinkSource = LinkSource.PASTED,
     /** A link that just joined the queue, until the screen has shown it. */
     val queueEvent: QueueEvent? = null,
+    /** Whether the settings page is open. It covers everything else, also a playlist's page. */
+    val settingsOpen: Boolean = false,
+    /** What "Update yt-dlp now" is doing or did, until the settings page is closed. */
+    val ytDlpUpdate: YtDlpUpdate? = null,
 )
+
+enum class YtDlpUpdate { RUNNING, UPDATED, UP_TO_DATE, FAILED }
 
 /**
  * Where a queue entry came from, which the queue shows. Each kind of link has its own preview setting.
@@ -191,10 +197,10 @@ data class DownloadRequest(val sources: List<DownloadSource>, val options: Downl
  * What the screen shows and what the user chooses on it. The downloads themselves are in [Downloads], which this
  * passes on as part of [state].
  *
- * An open playlist page is kept in [handle] instead, because it only matters until the user is done with
+ * An open playlist or settings page is kept in [handle] instead, because it only matters until the user is done with
  * it. Android brings it back after stopping the app in the background, but not after the user closes it.
  */
-class DownloadViewModel @JvmOverloads constructor(app: Application, handle: SavedStateHandle = SavedStateHandle()) :
+class DownloadViewModel @JvmOverloads constructor(app: Application, private val handle: SavedStateHandle = SavedStateHandle()) :
     AndroidViewModel(app) {
     private val preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val queue = Downloads.get(app)
@@ -217,6 +223,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
         previewSearch = preferences.getBoolean(PREVIEW_SEARCH, DEFAULT_PREVIEW_SEARCH),
         queueLinks = preferences.getBoolean(QUEUE_LINKS, DEFAULT_QUEUE_LINKS),
         startOnWifi = queue.wifi.enabled,
+        settingsOpen = handle[SETTINGS_PAGE] ?: false,
     ))
     val state = _state.asStateFlow()
     private val store = MediaStoreSaver(app)
@@ -297,7 +304,36 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
      * preview setting and otherwise behaves like a share: a video downloads or waits in the queue, or opens
      * its preview when the setting is on, and a playlist or Mix always opens its review.
      */
-    fun useLink(url: String) = openExternal(url, LinkSource.SEARCH, _state.value.previewSearch)
+    fun useLink(url: String) {
+        closeSettings()
+        openExternal(url, LinkSource.SEARCH, _state.value.previewSearch)
+    }
+
+    fun openSettings() {
+        handle[SETTINGS_PAGE] = true
+        _state.update { it.copy(settingsOpen = true) }
+    }
+
+    /** A link from another app does this too, so what it does is on screen. */
+    fun closeSettings() {
+        handle[SETTINGS_PAGE] = false
+        _state.update { it.copy(settingsOpen = false, ytDlpUpdate = it.ytDlpUpdate.takeIf { update -> update == YtDlpUpdate.RUNNING }) }
+    }
+
+    /** The same check the daily background job makes, run now. */
+    fun updateYtDlp() {
+        if (_state.value.ytDlpUpdate == YtDlpUpdate.RUNNING) return
+        _state.update { it.copy(ytDlpUpdate = YtDlpUpdate.RUNNING) }
+        viewModelScope.launch {
+            val result = try {
+                if (YtDlpRuntime.update(getApplication()) == YoutubeDL.UpdateStatus.DONE) YtDlpUpdate.UPDATED else YtDlpUpdate.UP_TO_DATE
+            } catch (e: YoutubeDLException) {
+                Log.w(TAG, "manual yt-dlp update failed", e)
+                YtDlpUpdate.FAILED
+            }
+            _state.update { it.copy(ytDlpUpdate = result) }
+        }
+    }
 
     fun setParallelDownloads(count: Int) {
         val value = count.coerceIn(PARALLEL_RANGE)
@@ -368,6 +404,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
      */
     fun receiveShared(text: String?) {
         if (text.isNullOrBlank()) return
+        closeSettings()
         val links = LinkParser.links(text)
         if (links.size > 1) {
             // Keep every link, one per line, so the batch plan can explain rejected ones on Download.
@@ -792,6 +829,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, handle: Save
     companion object {
         private const val TAG = "TanukiDownloader"
         private const val PLAYLIST_PAGE = "playlist_page"
+        private const val SETTINGS_PAGE = "settings_page"
         /** How a saved single video's status starts. */
         internal const val SAVED_TO = "Saved to "
         /** The settings file. Its name is listed in the backup rules, so keep it. */

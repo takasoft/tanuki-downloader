@@ -22,6 +22,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   screen and the background work. `DownloadViewModel.kt`: the link box, previews, playlists, and settings.
 - `WifiStart.kt`: starts waiting downloads on Wi-Fi. Its comments say which Android job does what and which limits
   apply. `DownloadNotification.kt` shows their progress.
+- `SettingsPage.kt` draws every setting. Folder edits stay on the page until Save.
 - `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
   checked, and packs the page for Android to keep while the app is in the background.
 - `YtDlpOptions.kt` and `YtDlpRuntime.kt`: yt-dlp options and setup. `YtDlpUpdateWorker.kt`

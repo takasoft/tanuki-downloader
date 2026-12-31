@@ -188,13 +188,11 @@ class ReleaseJourneyTest : Journey() {
         ui.findText(Regex("^From search"), timeoutMs = 30_000)
         awaitSaved(MediaKind.VIDEO, searchId)
 
-        ui.click(context.getString(R.string.app_menu))
-        ui.click("Link previews")
+        openSettings()
         val item = ui.findLabel("Shared from other apps")
         assertTrue(generateSequence(item) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         ui.waitFor("the setting to be saved") { prefs.getBoolean(DownloadViewModel.PREVIEW_SHARED, false).takeIf { it } }
-        ui.click("Done")
-        ui.waitUntilGone("Shared from other apps")
+        closeSettings()
         assertTrue(prefs.getBoolean(DownloadViewModel.PREVIEW_PASTED, DownloadViewModel.DEFAULT_PREVIEW_PASTED))
         assertFalse(prefs.getBoolean(DownloadViewModel.PREVIEW_SEARCH, DownloadViewModel.DEFAULT_PREVIEW_SEARCH))
 

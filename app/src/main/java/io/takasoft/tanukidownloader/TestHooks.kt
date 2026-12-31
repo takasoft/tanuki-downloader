@@ -1,5 +1,7 @@
 package io.takasoft.tanukidownloader
 
+import com.yausername.youtubedl_android.YoutubeDL
+
 /**
  * Lets device tests point the app at a local fixture server, so they run whole user journeys
  * offline and don't depend on YouTube being reachable.
@@ -24,6 +26,9 @@ internal object TestHooks {
      * for thumbnails (`/vi/<id>/hqdefault.jpg`) in link previews and audio cover art.
      */
     @Volatile var previewBase: String? = null
+
+    /** Answers instead of the yt-dlp update, which needs GitHub. */
+    @Volatile var ytDlpUpdate: (() -> YoutubeDL.UpdateStatus)? = null
 
     /** Changes the arguments of the app's own FFmpeg steps, so tests can make one slow or run without end. */
     @Volatile var ffmpegArguments: ((List<String>) -> List<String>)? = null

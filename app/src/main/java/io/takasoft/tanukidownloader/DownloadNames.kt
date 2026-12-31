@@ -3,14 +3,9 @@ package io.takasoft.tanukidownloader
 internal object DownloadNames {
     private val forbidden = Regex("""[<>:"/\\|?*\p{Cntrl}]""")
 
-    fun folderError(subfolder: String): String? {
-        if (subfolder.isBlank()) return null
-        if (subfolder.toByteArray().size > 200 ||
-            subfolder.split('/').any { partError(it) != null }) {
-            return "Use visible folder names separated by /, for example Albums/Live."
-        }
-        return null
-    }
+    /** Whether downloads can be saved in [subfolder], which can have several parts. Blank means no subfolder. */
+    fun validFolder(subfolder: String): Boolean = subfolder.isBlank() ||
+        subfolder.toByteArray().size <= 200 && subfolder.split('/').all { partError(it) == null }
 
     fun titleError(title: String): String? = partError(title.trim())
 

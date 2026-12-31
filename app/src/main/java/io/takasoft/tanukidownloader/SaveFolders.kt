@@ -31,7 +31,10 @@ data class SaveFolders(
     fun relativePath(kind: MediaKind): String =
         listOf(root(kind), subfolder(kind).trim()).filter { it.isNotEmpty() }.joinToString("/")
 
-    val valid: Boolean get() = DownloadNames.folderError(audio) == null && DownloadNames.folderError(video) == null
+    val valid: Boolean get() = DownloadNames.validFolder(audio) && DownloadNames.validFolder(video)
+
+    /** The folders without spaces around their names, which is how they are saved. */
+    fun trimmed() = copy(audio = audio.trim(), video = video.trim())
 
     companion object {
         const val DEFAULT_SUBFOLDER = "TanukiDownloader"

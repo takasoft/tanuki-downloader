@@ -22,7 +22,7 @@ These were made from generated test media, not real songs or videos.
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
 <img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
 <img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
-<img src="docs/screenshots/link-previews.png" alt="The link preview settings" width="200">
+<img src="docs/screenshots/settings.png" alt="The settings page with the settings for new links and the download queue" width="200">
 </p>
 
 ## Features
@@ -31,8 +31,8 @@ These were made from generated test media, not real songs or videos.
   to search YouTube in your browser and bring a link back.
 - **Link previews.** See the title and thumbnail before you download. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
-  search. Links without a preview start downloading right away. With **New links** in the menu set to
-  **Add to queue**, they wait instead, like the ones you add with the button below.
+  search. Links without a preview start downloading right away. With **Add to queue** chosen under
+  **New links** in the settings, they wait instead, like the ones you add with the button below.
 - **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
   length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
   format, and edit each song's title, artist, and album before downloading. Songs you already have in
@@ -58,18 +58,20 @@ These were made from generated test media, not real songs or videos.
   Tap an entry for the file name, folder, and link.
 - **Add to queue.** Next to Download, on a link's preview, a playlist's page, and for several links at
   once. It adds the download without starting it. Tap Start on one, or Start all. With **Start on
-  Wi-Fi** in the menu, which is on by default, waiting downloads also start when your phone connects to
+  Wi-Fi** in the settings, which is on by default, waiting downloads also start when your phone connects to
   Wi-Fi, even while the app is closed (see [Waiting for Wi-Fi](#waiting-for-wi-fi)).
 - **History.** Finished items stay in the list with Play and Share buttons. Play opens the file
   in another app. With several players installed, Android asks which one to use and can remember
   your choice. Downloads that you started and that stopped because Android closed the app show as
   Interrupted and can be retried. Waiting ones keep waiting.
 - **Save folders.** Video goes to `Download/TanukiDownloader` and audio to
-  `Music/TanukiDownloader` by default. You can change both.
+  `Music/TanukiDownloader` by default. You can change both in the settings. New folders are used once
+  you tap Save.
 - **Clear errors.** Failures say what went wrong in plain words. Copy error details puts the
   full details on the clipboard for a bug report.
 - **Japanese and other input methods.** Text being composed by the keyboard is never cut off
   or sent early.
+- **One settings page.** The gear button opens it. Switches and choices there apply right away.
 - **Settings that stay.** Settings and the download list survive app updates and are included
   in Android's backup. The downloaded files themselves are not part of the app backup.
 
@@ -78,7 +80,7 @@ The app needs Android 10 or newer on a 64-bit ARM or x86 device.
 ## Waiting for Wi-Fi
 
 Downloads added with **Add to queue** start when your phone connects to Wi-Fi. They survive closing the
-app, app updates, and restarts of the phone. The same goes for links that **New links** adds by itself.
+app, app updates, and restarts of the phone. The same goes for links that the **New links** setting adds by itself.
 Download itself still starts right away, on any network.
 
 - **A new connection counts.** If your phone is already on Wi-Fi when you add a download, that connection
@@ -161,7 +163,7 @@ and older versions of yt-dlp stop working, so the app keeps yt-dlp up to date by
   back to the version it shipped with.
 - The download uses HTTPS, which checks that the file comes from GitHub. The app does not
   check a separate checksum or signature.
-- You can also check right away with **Update yt-dlp now** in the menu.
+- You can also check right away with **Update yt-dlp now** in the settings, under **About**.
 
 Without updates, downloads may stop working until the app itself is updated.
 
