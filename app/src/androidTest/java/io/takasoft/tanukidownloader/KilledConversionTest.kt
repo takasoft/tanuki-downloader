@@ -58,7 +58,7 @@ class KilledConversionTest {
         val url = "https://www.youtube.com/watch?v=$id"
         val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, saved.location)
         val others = DownloadHistoryStore(history).read()
-        DownloadHistoryStore(history).write(others + DownloadItem("killed-$id", url, MediaKind.VIDEO, 1, phase = Phase.Done, status = "Saved",
+        DownloadHistoryStore(history).write(others + DownloadItem("killed-$id", url, MediaKind.VIDEO, 1, phase = Phase.Done,
             saved = saved, request = DownloadRequest(listOf(DownloadSource(url, null)), options), createdAt = 1, finishedAt = 2).toRecord())
         // Being killed while the song is written to the Music folder leaves a hidden, unfinished file like this one.
         val unfinished = context.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),

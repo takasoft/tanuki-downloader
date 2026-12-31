@@ -189,7 +189,7 @@ class PersistenceAcrossInstallTest {
     /** Added to the queue. "Start on Wi-Fi" is off, so only Start would run it. */
     private fun waitingRecord() = DownloadHistoryDeviceTest.seedRecords().last().copy(id = WAITING_ID, url = "https://youtu.be/ccccccccccc",
         request = DownloadRequest(listOf(DownloadSource("https://youtu.be/ccccccccccc", null)), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, "Download/TanukiDownloader")),
-        phase = Phase.Waiting, status = "Waiting")
+        phase = Phase.Waiting)
 
     private companion object {
         const val WAITING_ID = "history-test-waiting"

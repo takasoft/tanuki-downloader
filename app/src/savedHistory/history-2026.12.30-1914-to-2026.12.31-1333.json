@@ -1,0 +1,1815 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest100"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample saved-video",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest100",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000090000,
+   "createdAt": 1798000060000,
+   "file": {
+    "artist": "Sample Artist",
+    "displayName": "Sample saved-video [histTest100].mp4",
+    "kind": "VIDEO",
+    "location": "Download/TanukiDownloader",
+    "mimeType": "video/mp4",
+    "title": "Sample saved-video",
+    "uri": "content://media/external_primary/video/media/9100001",
+    "resolution": "1280 × 720",
+    "durationMs": 185000,
+    "sizeBytes": 5200000
+   },
+   "failedCount": 0,
+   "id": "saved-video",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Saved to Download/TanukiDownloader"
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest101"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample saved-song",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "SHARED",
+   "url": "https://www.youtube.com/watch?v=histTest101",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000150000,
+   "createdAt": 1798000120000,
+   "file": {
+    "artist": "Sample Artist",
+    "displayName": "Sample saved-song [histTest101].m4a",
+    "kind": "AUDIO",
+    "location": "Music/TanukiDownloader",
+    "mimeType": "audio/mp4",
+    "title": "Sample saved-song",
+    "uri": "content://media/external_primary/audio/media/9100002",
+    "durationMs": 185000,
+    "sizeBytes": 5200000
+   },
+   "failedCount": 0,
+   "id": "saved-song",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Saved to Music/TanukiDownloader"
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest102"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample existing",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "SEARCH",
+   "url": "https://www.youtube.com/watch?v=histTest102",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000210000,
+   "createdAt": 1798000180000,
+   "file": {
+    "artist": "Sample Artist",
+    "displayName": "Sample existing [histTest102].mp4",
+    "kind": "VIDEO",
+    "location": "Download/TanukiDownloader",
+    "mimeType": "video/mp4",
+    "title": "Sample existing",
+    "uri": "content://media/external_primary/video/media/9100003",
+    "resolution": "1280 × 720",
+    "durationMs": 185000,
+    "sizeBytes": 5200000
+   },
+   "failedCount": 0,
+   "id": "existing",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Already downloaded"
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest103"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample existing-song",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "url": "https://www.youtube.com/watch?v=histTest103",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000270000,
+   "createdAt": 1798000240000,
+   "file": {
+    "artist": "Sample Artist",
+    "displayName": "Sample existing-song [histTest103].m4a",
+    "kind": "AUDIO",
+    "location": "Music/TanukiDownloader",
+    "mimeType": "audio/mp4",
+    "title": "Sample existing-song",
+    "uri": "content://media/external_primary/audio/media/9100004",
+    "durationMs": 185000,
+    "sizeBytes": 5200000
+   },
+   "failedCount": 0,
+   "id": "existing-song",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Already saved as audio"
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest104"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample duplicate",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest104",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000330000,
+   "createdAt": 1798000300000,
+   "failedCount": 0,
+   "id": "duplicate",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Already downloading"
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest106"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest107"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest108"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample playlist",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 3,
+   "finishedAt": 1798000390000,
+   "createdAt": 1798000360000,
+   "failedCount": 0,
+   "id": "playlist",
+   "savedCount": 3,
+   "durationMs": 185000,
+   "status": "Saved 3 of 3."
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest110"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest111"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest112"
+     },
+     {
+      "position": 4,
+      "url": "https://www.youtube.com/watch?v=histTest113"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 1,
+   "source": "PASTED",
+   "title": "Sample playlist-mixed",
+   "error": "This video is unavailable.",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 4,
+   "finishedAt": 1798000450000,
+   "errorStep": "INFO",
+   "createdAt": 1798000420000,
+   "failedCount": 1,
+   "errorDetail": "ERROR: [youtube] histTest1: Video unavailable",
+   "id": "playlist-mixed",
+   "savedCount": 2,
+   "durationMs": 185000,
+   "status": "Saved 2 of 4. Skipped 1 already saved or downloading. 1 failed."
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest115"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest116"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest117"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample playlist-none",
+   "error": "This video is unavailable.",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 3,
+   "finishedAt": 1798000510000,
+   "errorStep": "INFO",
+   "createdAt": 1798000480000,
+   "failedCount": 3,
+   "errorDetail": "ERROR: [youtube] histTest1: Video unavailable",
+   "id": "playlist-none",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Saved 0 of 3. 3 failed."
+  },
+  {
+   "phase": "Done",
+   "request": {
+    "named": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest119"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest120"
+     }
+    ],
+    "sources": [],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample playlist-named",
+   "namedCount": 2,
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 0,
+   "finishedAt": 1798000570000,
+   "createdAt": 1798000540000,
+   "failedCount": 0,
+   "id": "playlist-named",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": ""
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "named": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest122"
+     }
+    ],
+    "sources": [],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample NAME_NOT_ADDED",
+   "error": "The playlist name could not be added.",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 0,
+   "finishedAt": 1798000630000,
+   "createdAt": 1798000600000,
+   "failedCount": 0,
+   "id": "NAME_NOT_ADDED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest123"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample OLD_COPY",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "An old copy could not be removed.",
+   "url": "https://www.youtube.com/watch?v=histTest123",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000690000,
+   "createdAt": 1798000660000,
+   "file": {
+    "artist": "Sample Artist",
+    "displayName": "Sample OLD_COPY [histTest123].mp4",
+    "kind": "VIDEO",
+    "location": "Download/TanukiDownloader",
+    "mimeType": "video/mp4",
+    "title": "Sample OLD_COPY",
+    "uri": "content://media/external_primary/video/media/9100024",
+    "resolution": "1280 × 720",
+    "durationMs": 185000,
+    "sizeBytes": 5200000
+   },
+   "failedCount": 0,
+   "id": "OLD_COPY",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Saved the new copy."
+  },
+  {
+   "phase": "Cancelled",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest124"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample cancelled",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest124",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798000750000,
+   "createdAt": 1798000720000,
+   "failedCount": 0,
+   "id": "cancelled",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Cancelled"
+  },
+  {
+   "phase": "Cancelled",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest126"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest127"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest128"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample cancelled-playlist",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 3,
+   "finishedAt": 1798000810000,
+   "createdAt": 1798000780000,
+   "failedCount": 0,
+   "id": "cancelled-playlist",
+   "savedCount": 1,
+   "durationMs": 185000,
+   "status": "Cancelled. Saved 1 of 3."
+  },
+  {
+   "phase": "Interrupted",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest129"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample interrupted",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest129",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798000840000,
+   "failedCount": 0,
+   "id": "interrupted",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Interrupted"
+  },
+  {
+   "phase": "Interrupted",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest131"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest132"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest133"
+     },
+     {
+      "position": 4,
+      "url": "https://www.youtube.com/watch?v=histTest134"
+     },
+     {
+      "position": 5,
+      "url": "https://www.youtube.com/watch?v=histTest135"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample interrupted-playlist",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 5,
+   "createdAt": 1798000900000,
+   "failedCount": 0,
+   "id": "interrupted-playlist",
+   "savedCount": 2,
+   "durationMs": 185000,
+   "status": "Interrupted. Saved 2 of 5."
+  },
+  {
+   "phase": "Queued",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest136"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample queued",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest136",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798000960000,
+   "failedCount": 0,
+   "id": "queued",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": ""
+  },
+  {
+   "phase": "Downloading",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest137"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample running",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest137",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798001020000,
+   "failedCount": 0,
+   "id": "running",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": ""
+  },
+  {
+   "phase": "Downloading",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest138"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample running-on-wifi",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest138",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798001080000,
+   "failedCount": 0,
+   "onWifi": true,
+   "id": "running-on-wifi",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": ""
+  },
+  {
+   "phase": "Cancelling",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest139"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample cancelling",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest139",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798001140000,
+   "failedCount": 0,
+   "id": "cancelling",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": ""
+  },
+  {
+   "phase": "Waiting",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest140"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample waiting",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "url": "https://www.youtube.com/watch?v=histTest140",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "createdAt": 1798001200000,
+   "failedCount": 0,
+   "id": "waiting",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Waiting"
+  },
+  {
+   "phase": "Waiting",
+   "request": {
+    "sources": [
+     {
+      "position": 1,
+      "url": "https://www.youtube.com/watch?v=histTest142"
+     },
+     {
+      "position": 2,
+      "url": "https://www.youtube.com/watch?v=histTest143"
+     },
+     {
+      "position": 3,
+      "url": "https://www.youtube.com/watch?v=histTest144"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "playlistTitle": "Sample Playlist",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "title": "Sample waiting-playlist",
+   "heldOn": "4:100",
+   "url": "https://www.youtube.com/playlist?list=PLsample",
+   "videoQuality": "P720",
+   "itemCount": 3,
+   "createdAt": 1798001260000,
+   "failedCount": 0,
+   "doneSources": [
+    0
+   ],
+   "id": "waiting-playlist",
+   "savedCount": 1,
+   "durationMs": 185000,
+   "status": "Waiting"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest145"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample DRM",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video is DRM protected and can't be downloaded.",
+   "url": "https://www.youtube.com/watch?v=histTest145",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001350000,
+   "errorStep": "INFO",
+   "createdAt": 1798001320000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: This video is DRM protected",
+   "id": "DRM",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest146"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample PRIVATE_VIDEO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video is private.",
+   "url": "https://www.youtube.com/watch?v=histTest146",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001410000,
+   "errorStep": "INFO",
+   "createdAt": 1798001380000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Private video. Sign in if you've been granted access to this video",
+   "id": "PRIVATE_VIDEO",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest147"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample MEMBERS_ONLY",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video is for channel members only.",
+   "url": "https://www.youtube.com/watch?v=histTest147",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001470000,
+   "errorStep": "INFO",
+   "createdAt": 1798001440000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Join this channel to get access to members-only content",
+   "id": "MEMBERS_ONLY",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest148"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample AGE_RESTRICTED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video is age-restricted and needs a signed-in account, which this app doesn't use.",
+   "url": "https://www.youtube.com/watch?v=histTest148",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001530000,
+   "errorStep": "INFO",
+   "createdAt": 1798001500000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.",
+   "id": "AGE_RESTRICTED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest149"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample SIGN_IN_CHECK",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "YouTube asked for a sign-in check. This app doesn't sign in. Try again later.",
+   "url": "https://www.youtube.com/watch?v=histTest149",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001590000,
+   "errorStep": "INFO",
+   "createdAt": 1798001560000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Sign in to confirm you're not a bot",
+   "id": "SIGN_IN_CHECK",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest150"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample PLAYLIST_TYPE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "YouTube doesn't let apps open this kind of playlist. Open it in YouTube, play a song from it, and share that song, or use a regular playlist.",
+   "url": "https://www.youtube.com/watch?v=histTest150",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001650000,
+   "errorStep": "INFO",
+   "createdAt": 1798001620000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube:tab] x: YouTube said: This playlist type is unviewable.",
+   "id": "PLAYLIST_TYPE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest151"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample PLAYLIST_GONE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This playlist doesn't exist, or it's private.",
+   "url": "https://www.youtube.com/watch?v=histTest151",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001710000,
+   "errorStep": "INFO",
+   "createdAt": 1798001680000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube:tab] x: YouTube said: The playlist does not exist.",
+   "id": "PLAYLIST_GONE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest152"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample PRIVATE_PLAYLIST",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This playlist is private.",
+   "url": "https://www.youtube.com/watch?v=histTest152",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001770000,
+   "errorStep": "INFO",
+   "createdAt": 1798001740000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube:tab] x: This playlist is private",
+   "id": "PRIVATE_PLAYLIST",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest153"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample PLAYLIST_UNREADABLE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This playlist couldn't be read. It may be private, or a type this app doesn't support.",
+   "url": "https://www.youtube.com/watch?v=histTest153",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001830000,
+   "errorStep": "INFO",
+   "createdAt": 1798001800000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube:tab] x: Unable to recognize tab page",
+   "id": "PLAYLIST_UNREADABLE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest154"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNAVAILABLE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video is unavailable.",
+   "url": "https://www.youtube.com/watch?v=histTest154",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001890000,
+   "errorStep": "INFO",
+   "createdAt": 1798001860000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Video unavailable",
+   "id": "UNAVAILABLE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest155"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample REGION",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "This video isn't available in your region.",
+   "url": "https://www.youtube.com/watch?v=histTest155",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798001950000,
+   "errorStep": "INFO",
+   "createdAt": 1798001920000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: The video is not available in your country",
+   "id": "REGION",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest156"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample RATE_LIMITED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "YouTube is limiting requests from this connection. Wait a while, then tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest156",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002010000,
+   "errorStep": "INFO",
+   "createdAt": 1798001980000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: HTTP Error 429: Too Many Requests",
+   "id": "RATE_LIMITED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest157"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample SERVER_STOPPED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "YouTube's server stopped responding during the download. Tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest157",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002070000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002040000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [download] Got error: HTTP Error 503: Service Unavailable. Giving up after 10 retries",
+   "id": "SERVER_STOPPED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest158"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample DROPPED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "The connection dropped during the download and didn't recover. Check your connection, then tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest158",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002130000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002100000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [download] Got error: 1000 bytes read, 199000 more expected. Giving up after 10 retries",
+   "id": "DROPPED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest159"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample NETWORK",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Network error. Check your connection and try again.",
+   "url": "https://www.youtube.com/watch?v=histTest159",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002190000,
+   "errorStep": "INFO",
+   "createdAt": 1798002160000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [generic] Unable to download webpage: HTTP Error 403",
+   "id": "NETWORK",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest160"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample REFUSED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "YouTube refused the download. This often passes on its own, and the downloader updates itself daily. Try again later.",
+   "url": "https://www.youtube.com/watch?v=histTest160",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002250000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002220000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+   "id": "REFUSED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest161"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample FORMAT",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "The selected format is unavailable. Try switching between video and audio or choosing a higher video quality.",
+   "url": "https://www.youtube.com/watch?v=histTest161",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002310000,
+   "errorStep": "INFO",
+   "createdAt": 1798002280000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [youtube] x: Requested format is not available",
+   "id": "FORMAT",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest162"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample STORAGE_FULL",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "The phone is out of storage space.",
+   "url": "https://www.youtube.com/watch?v=histTest162",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002370000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002340000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: [Errno 28] No space left on device",
+   "id": "STORAGE_FULL",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest163"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample NOT_WRITTEN",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Couldn't write the download to the phone's storage. Check free space, then tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest163",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002430000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002400000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: unable to write data: [Errno 5] Input/output error",
+   "id": "NOT_WRITTEN",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest164"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample NOT_CONVERTED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Couldn't convert the downloaded file. Tap Retry, or try the other format.",
+   "url": "https://www.youtube.com/watch?v=histTest164",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002490000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798002460000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: Postprocessing: Conversion failed!",
+   "id": "NOT_CONVERTED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest165"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample NO_FILE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "The download finished, but no file was made. Tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest165",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002550000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798002520000,
+   "failedCount": 0,
+   "errorDetail": "yt-dlp finished but produced no file",
+   "id": "NO_FILE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest166"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNSUPPORTED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "That link isn't supported.",
+   "url": "https://www.youtube.com/watch?v=histTest166",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002610000,
+   "errorStep": "INFO",
+   "createdAt": 1798002580000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: Unsupported URL: https://www.youtube.com/x",
+   "id": "UNSUPPORTED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest167"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNKNOWN",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Download failed. The reason isn't clear. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest167",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002670000,
+   "createdAt": 1798002640000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: something new",
+   "id": "UNKNOWN",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest168"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNKNOWN_INFO",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Download failed while getting the video info. The reason isn't clear. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest168",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002730000,
+   "errorStep": "INFO",
+   "createdAt": 1798002700000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: something new",
+   "id": "UNKNOWN_INFO",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest169"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNKNOWN_DOWNLOAD",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Download failed while downloading. The reason isn't clear. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest169",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002790000,
+   "errorStep": "DOWNLOAD",
+   "createdAt": 1798002760000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: something new",
+   "id": "UNKNOWN_DOWNLOAD",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest170"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNKNOWN_CONVERT",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Download failed while converting. The reason isn't clear. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest170",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002850000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798002820000,
+   "failedCount": 0,
+   "errorDetail": "ERROR: something new",
+   "id": "UNKNOWN_CONVERT",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest171"
+     }
+    ],
+    "relativePath": "Download/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "VIDEO",
+   "pageTitle": "Sample UNKNOWN_SAVE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "PASTED",
+   "error": "Download failed while saving. The reason isn't clear. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest171",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002910000,
+   "errorStep": "SAVE",
+   "createdAt": 1798002880000,
+   "failedCount": 0,
+   "errorDetail": "Error type: YoutubeDLException",
+   "id": "UNKNOWN_SAVE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest172"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample NO_SOUND",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "This video has no sound, so there is nothing to convert.",
+   "url": "https://www.youtube.com/watch?v=histTest172",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798002970000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798002940000,
+   "failedCount": 0,
+   "errorDetail": "This video has no sound, so there is nothing to convert.",
+   "id": "NO_SOUND",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest173"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample VIDEO_GONE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "This video is no longer on the phone, so it can't be converted.",
+   "url": "https://www.youtube.com/watch?v=histTest173",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798003030000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798003000000,
+   "failedCount": 0,
+   "errorDetail": "This video is no longer on the phone, so it can't be converted.",
+   "id": "VIDEO_GONE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest174"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample VIDEO_NOT_ALLOWED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "Android no longer lets this app read this video, so it can't be converted. This happens when the app was reinstalled after the video was saved.",
+   "url": "https://www.youtube.com/watch?v=histTest174",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798003090000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798003060000,
+   "failedCount": 0,
+   "errorDetail": "Android no longer lets this app read this video, so it can't be converted. This happens when the app was reinstalled after the video was saved.",
+   "id": "VIDEO_NOT_ALLOWED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest175"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample NO_SPACE",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "The phone is out of storage space. Free up some space, then tap Retry.",
+   "url": "https://www.youtube.com/watch?v=histTest175",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798003150000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798003120000,
+   "failedCount": 0,
+   "errorDetail": "write failed: ENOSPC (No space left on device)",
+   "id": "NO_SPACE",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest176"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample CONVERSION_FAILED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "This video could not be converted. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest176",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798003210000,
+   "errorStep": "CONVERT",
+   "createdAt": 1798003180000,
+   "failedCount": 0,
+   "errorDetail": "Error opening output: No such file or directory",
+   "id": "CONVERSION_FAILED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  },
+  {
+   "phase": "Failed",
+   "request": {
+    "sources": [
+     {
+      "url": "https://www.youtube.com/watch?v=histTest177"
+     }
+    ],
+    "relativePath": "Music/TanukiDownloader",
+    "overwrite": false,
+    "videoQuality": "P720"
+   },
+   "fileMissing": false,
+   "kind": "AUDIO",
+   "pageTitle": "Sample SONG_NOT_SAVED",
+   "channel": "Sample Channel",
+   "skippedCount": 0,
+   "source": "CONVERTED",
+   "error": "The song could not be saved. Tap Retry. If it keeps failing, use Copy error details to report it.",
+   "url": "https://www.youtube.com/watch?v=histTest177",
+   "videoQuality": "P720",
+   "itemCount": 1,
+   "finishedAt": 1798003270000,
+   "errorStep": "SAVE",
+   "createdAt": 1798003240000,
+   "failedCount": 0,
+   "errorDetail": "Could not publish the saved file",
+   "id": "SONG_NOT_SAVED",
+   "savedCount": 0,
+   "durationMs": 185000,
+   "status": "Failed"
+  }
+ ]
+}

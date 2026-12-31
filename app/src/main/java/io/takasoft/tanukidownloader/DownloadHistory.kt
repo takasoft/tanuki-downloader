@@ -23,8 +23,8 @@ internal data class DownloadRecord(
     val title: String?,
     val request: DownloadRequest?,
     val phase: Phase,
-    val status: String,
-    val error: String?,
+    val note: Note?,
+    val problem: Problem?,
     val errorDetail: String?,
     val file: SavedFileRecord?,
     val fileMissing: Boolean,
@@ -69,6 +69,8 @@ internal data class SavedFileRecord(
  * The file is one JSON object, `{"version": 1, "items": [...]}`, oldest item first. Newer app
  * versions may add fields, which older versions ignore. A change that older versions can't read
  * safely must raise [VERSION].
+ *
+ * It holds no sentences, so an entry follows the app's language. [OldHistory] reads the ones from older versions.
  */
 internal object DownloadHistory {
     const val VERSION = 1
@@ -102,23 +104,19 @@ internal object DownloadHistory {
      * had started, which goes back to waiting for Wi-Fi. Waiting items stay as they were.
      */
     fun restored(record: DownloadRecord): DownloadRecord = when {
-        record.phase == Phase.Waiting && record.request == null -> record.copy(phase = Phase.Interrupted, status = "Interrupted")
+        record.phase == Phase.Waiting && record.request == null -> record.copy(phase = Phase.Interrupted)
         record.phase in ACTIVE && record.phase != Phase.Cancelling && record.onWifi && record.request != null ->
-            record.copy(phase = Phase.Waiting, status = "Waiting", onWifi = false, heldOn = null, failedCount = 0)
-        record.phase == Phase.Cancelling -> record.copy(phase = Phase.Cancelled,
-            status = stoppedStatus("Cancelled", record), finishedAt = record.finishedAt ?: record.createdAt)
-        record.phase in ACTIVE -> record.copy(phase = Phase.Interrupted, status = stoppedStatus("Interrupted", record))
+            record.copy(phase = Phase.Waiting, onWifi = false, heldOn = null, failedCount = 0)
+        record.phase == Phase.Cancelling -> record.copy(phase = Phase.Cancelled, finishedAt = record.finishedAt ?: record.createdAt)
+        record.phase in ACTIVE -> record.copy(phase = Phase.Interrupted)
         else -> record
     }
-
-    private fun stoppedStatus(word: String, record: DownloadRecord) =
-        if (record.savedCount == 0) word else "$word. Saved ${record.savedCount} of ${record.itemCount}."
 
     /** Keeps work that is still waiting or running. Everything else, including interrupted items, is history. */
     fun clearFinished(items: List<DownloadItem>): List<DownloadItem> = items.filterNot { it.finished }
 
     /**
-     * True when two queue lists would be saved the same way. Progress and the running status line
+     * True when two queue lists would be saved the same way. Progress and what a running entry says
      * change many times a second and are not saved, so they don't cause writes. Unchanged items
      * are the same objects, so this is cheap even for a long history.
      */
@@ -126,7 +124,7 @@ internal object DownloadHistory {
         a.size == b.size && a.indices.all { a[it] === b[it] || persisted(a[it]) == persisted(b[it]) }
 
     private fun persisted(item: DownloadItem) =
-        item.copy(progress = -1f, coverFile = null, status = if (item.phase in ACTIVE) "" else item.status)
+        item.copy(progress = -1f, coverFile = null, transfer = null, running = 0, note = item.note.takeIf { item.phase !in ACTIVE })
 
     private fun DownloadRecord.toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -136,10 +134,9 @@ internal object DownloadHistory {
         .put("itemCount", itemCount)
         .putOpt("title", title)
         .putOpt("request", request?.toJson())
-        // Running work keeps no status line. It is rebuilt by [restored].
         .put("phase", phase.name)
-        .put("status", if (phase in ACTIVE) "" else status)
-        .putOpt("error", error)
+        .putOpt("note", note?.name?.takeIf { phase !in ACTIVE })
+        .putOpt("problem", problem?.name)
         .putOpt("errorDetail", errorDetail)
         .putOpt("errorStep", errorStep?.name)
         .putOpt("file", file?.toJson())
@@ -162,6 +159,9 @@ internal object DownloadHistory {
 
     private fun JSONObject.toRecord(): DownloadRecord {
         val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
+        // Versions up to 2026.12.31-1333 saved sentences.
+        val oldError = text("error")
+        val known = enumValue<Problem>(text("problem")) ?: oldError?.let(OldHistory::problem)
         return DownloadRecord(
             id = getString("id"),
             url = getString("url"),
@@ -173,9 +173,10 @@ internal object DownloadHistory {
             request = optJSONObject("request")?.let { runCatching { it.toRequest(kind) }.getOrNull() },
             // A phase from a newer version is shown as interrupted, which is always safe to retry or remove.
             phase = enumValue<Phase>(optString("phase")) ?: Phase.Interrupted,
-            status = optString("status"),
-            error = text("error"),
-            errorDetail = text("errorDetail"),
+            note = enumValue<Note>(text("note")) ?: OldHistory.note(optString("status")),
+            // One that this version doesn't know still shows as a failure, and an old sentence is kept as its details.
+            problem = known ?: Problem.UNKNOWN.takeIf { oldError != null || has("problem") },
+            errorDetail = text("errorDetail")?.takeIf { it != oldError } ?: oldError.takeIf { known == null },
             file = optJSONObject("file")?.let { runCatching { it.toFile() }.getOrNull() },
             fileMissing = optBoolean("fileMissing"),
             savedCount = optInt("savedCount"),
@@ -317,7 +318,7 @@ internal class DownloadHistoryStore(private val file: File) {
 
 internal fun DownloadItem.toRecord() = DownloadRecord(
     id = id, url = url, kind = kind, videoQuality = videoQuality, itemCount = itemCount, title = title,
-    request = request, phase = phase, status = status, error = error, errorDetail = errorDetail,
+    request = request, phase = phase, note = note, problem = problem, errorDetail = errorDetail,
     file = saved?.let {
         SavedFileRecord(it.uri.toString(), it.displayName, it.mimeType, it.location, it.kind, it.title, it.artist,
             it.album, it.resolution, it.durationMs, it.sizeBytes)
@@ -330,7 +331,7 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
 
 internal fun DownloadRecord.toItem() = DownloadItem(
     id = id, url = url, kind = kind, itemCount = itemCount, videoQuality = videoQuality, phase = phase,
-    status = status, error = error, errorDetail = errorDetail, errorStep = errorStep,
+    note = note, problem = problem, errorDetail = errorDetail, errorStep = errorStep,
     saved = file?.let {
         MediaStoreSaver.Saved(Uri.parse(it.uri), it.displayName, it.mimeType, it.location, it.kind, it.title,
             it.artist, it.album, it.resolution, it.durationMs, it.sizeBytes)

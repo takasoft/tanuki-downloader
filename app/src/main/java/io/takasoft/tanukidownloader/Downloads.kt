@@ -3,7 +3,6 @@ package io.takasoft.tanukidownloader
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.text.format.Formatter
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -204,7 +203,7 @@ internal class Downloads private constructor(private val app: Application) {
         val item = item(id) ?: return
         if (!item.canCancel) return
         pausing.remove(id)
-        updateDownload(id) { it.copy(phase = Phase.Cancelling, progress = -1f, status = "Cancelling…") }
+        updateDownload(id) { it.copy(phase = Phase.Cancelling, progress = -1f, note = null) }
         queueOf(item).cancel(id)
     }
 
@@ -239,7 +238,7 @@ internal class Downloads private constructor(private val app: Application) {
         val ids = items.value.filter { it.phase == Phase.Waiting && which(it) }.map { it.id }.toSet()
         change { items ->
             items.map {
-                if (it.id in ids) it.copy(phase = Phase.Queued, status = "Queued", onWifi = onWifi, heldOn = null) else it
+                if (it.id in ids) it.copy(phase = Phase.Queued, onWifi = onWifi, heldOn = null) else it
             }
         }
         items.value.filter { it.id in ids }.forEach(::run)
@@ -265,7 +264,7 @@ internal class Downloads private constructor(private val app: Application) {
 
     private fun backToWaiting(id: String) = updateDownload(id) {
         // Failed playlist items are tried again too, so their count starts over.
-        it.copy(phase = Phase.Waiting, progress = -1f, status = "Waiting", onWifi = false, heldOn = null, failedCount = 0)
+        it.copy(phase = Phase.Waiting, progress = -1f, note = null, onWifi = false, heldOn = null, failedCount = 0)
     }
 
     /** Whether [id] can't go on because Wi-Fi started it and is gone. Its error is then only a consequence. */
@@ -316,7 +315,7 @@ internal class Downloads private constructor(private val app: Application) {
             request = DownloadRequest(sources, options, named), createdAt = System.currentTimeMillis(), source = source,
             pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000),
             coverFile = picture)
-            .let { if (wait) it.copy(phase = Phase.Waiting, status = "Waiting", heldOn = wifi.refresh().wifi) else it }
+            .let { if (wait) it.copy(phase = Phase.Waiting, heldOn = wifi.refresh().wifi) else it }
         change { it + item }
         if (!wait) run(item)
         return item.id
@@ -325,7 +324,7 @@ internal class Downloads private constructor(private val app: Application) {
     private fun run(item: DownloadItem) {
         if (paused.value) {
             startLater += item.id
-            updateDownload(item.id) { it.copy(phase = Phase.Waiting, status = "Waiting") }
+            updateDownload(item.id) { it.copy(phase = Phase.Waiting) }
             return
         }
         val (sources, options, named) = checkNotNull(item.request)
@@ -333,10 +332,7 @@ internal class Downloads private constructor(private val app: Application) {
         pausing.remove(item.id)
         queueOf(item).enqueue(item.id, onCancelled = {
             if (pausing.remove(item.id)) backToWaiting(item.id)
-            else updateDownload(item.id) {
-                it.copy(phase = Phase.Cancelled, progress = -1f,
-                    status = if (it.savedCount == 0) "Cancelled" else "Cancelled. Saved ${it.savedCount} of ${sources.size}.")
-            }
+            else updateDownload(item.id) { it.copy(phase = Phase.Cancelled, progress = -1f, note = null) }
         }) {
             try {
                 coroutineScope {
@@ -362,8 +358,7 @@ internal class Downloads private constructor(private val app: Application) {
             } catch (e: MediaStoreSaver.ReplacementCleanupException) {
                 Log.w(TAG, "could not remove previous download", e)
                 updateDownload(item.id) {
-                    it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, status = "Saved the new copy.",
-                        error = "An old copy could not be removed.")
+                    it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, note = Note.REPLACED, problem = Problem.OLD_COPY)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "download failed", e)
@@ -373,9 +368,8 @@ internal class Downloads private constructor(private val app: Application) {
                 }
                 val failure = describeFailure(e)
                 updateDownload(item.id) {
-                    it.copy(phase = Phase.Failed, progress = -1f, error = failure.message,
-                        errorDetail = failure.detail, errorStep = failure.step,
-                        status = if (it.savedCount == 0) "Failed" else "Saved ${it.savedCount} of ${sources.size}.")
+                    it.copy(phase = Phase.Failed, progress = -1f, note = null, problem = failure.problem,
+                        errorDetail = failure.detail, errorStep = failure.step)
                 }
             }
         }
@@ -383,7 +377,7 @@ internal class Downloads private constructor(private val app: Application) {
 
     private suspend fun downloadSingle(id: String, source: DownloadSource, options: DownloadOptions, names: Job) {
         val result = queue.withSlot {
-            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
+            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f) }
             downloadOnce(id, source, options, onProgress = { progress, eta, line -> onProgress(id, progress, eta, line) },
                 onDetails = { details ->
                     updateDownload(id) {
@@ -394,31 +388,31 @@ internal class Downloads private constructor(private val app: Application) {
                 onSaving = { onSaving(id) })
         }
         finishNames(id, names)
-        singleDone(id, result, "Already downloaded")
+        singleDone(id, result)
     }
 
     private suspend fun convertSingle(id: String, source: DownloadSource, options: DownloadOptions) {
         val result = conversions.withSlot {
-            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f, status = "Starting…") }
+            updateDownload(id) { it.copy(phase = Phase.Preparing, progress = -1f) }
             convertOnce(source, options, onProgress = { progress ->
                 updateDownload(id) {
                     if (it.phase == Phase.Cancelling || it.finished) it
-                    else it.copy(phase = Phase.Processing, progress = progress, status = "Converting… ${progress.toInt()}%")
+                    else it.copy(phase = Phase.Processing, progress = progress)
                 }
             }, onSaving = { onSaving(id) })
         }
-        singleDone(id, result, "Already saved as audio")
+        singleDone(id, result)
     }
 
     private fun onSaving(id: String) =
-        updateDownload(id) { it.copy(phase = Phase.Saving, progress = -1f, status = "Saving to your phone…") }
+        updateDownload(id) { it.copy(phase = Phase.Saving, progress = -1f) }
 
-    private fun singleDone(id: String, result: ItemResult, existing: String) {
+    private fun singleDone(id: String, result: ItemResult) {
         updateDownload(id) {
-            it.copy(phase = Phase.Done, progress = 100f, status = when (result) {
-                is ItemResult.Saved -> DownloadViewModel.SAVED_TO + result.file.location
-                is ItemResult.Existing -> existing
-                ItemResult.InProgress -> "Already downloading"
+            it.copy(phase = Phase.Done, progress = 100f, note = when (result) {
+                is ItemResult.Saved -> null
+                is ItemResult.Existing -> Note.EXISTING
+                ItemResult.InProgress -> Note.DUPLICATE
             }, saved = when (result) {
                 is ItemResult.Saved -> result.file
                 is ItemResult.Existing -> result.file
@@ -438,7 +432,6 @@ internal class Downloads private constructor(private val app: Application) {
     private suspend fun savePlaylist(id: String, sources: List<DownloadSource>, options: DownloadOptions, converting: Boolean, names: Job) {
         val total = sources.size
         val lane = if (converting) conversions else queue
-        val action = if (converting) "Converting" else "Downloading"
         // Percent done for each running video, keyed by playlist position. Progress arrives on yt-dlp's thread.
         val running = ConcurrentHashMap<Int, Float>()
         var firstFailure: Exception? = null
@@ -450,9 +443,7 @@ internal class Downloads private constructor(private val app: Application) {
             val done = item.savedCount + item.skippedCount + item.failedCount
             if (running.isEmpty() && done == 0) return@updateDownload item
             val fraction = (done + running.values.sumOf { it.coerceIn(0f, 100f).toDouble() } / 100) / total
-            val active = if (running.size > 1) " ${running.size} at once" else ""
-            item.copy(phase = Phase.Downloading, progress = (fraction * 100).toFloat(),
-                status = "$action$active · $done of $total done")
+            item.copy(phase = Phase.Downloading, progress = (fraction * 100).toFloat(), running = running.size)
         }
         coroutineScope {
                 sources.forEachIndexed { index, source ->
@@ -507,12 +498,9 @@ internal class Downloads private constructor(private val app: Application) {
         finishNames(id, names)
         Log.i(TAG, "playlist of $total finished")
         updateDownload(id) {
-            val skipped = if (it.skippedCount > 0) " Skipped ${it.skippedCount} already saved or downloading." else ""
-            val failed = if (it.failedCount > 0) " ${it.failedCount} failed." else ""
             val failure = firstFailure?.let(::describeFailure)
             it.copy(phase = if (it.savedCount + it.skippedCount == 0) Phase.Failed else Phase.Done,
-                progress = 100f, status = "Saved ${it.savedCount} of $total.$skipped$failed",
-                error = failure?.message, errorDetail = failure?.detail, errorStep = failure?.step)
+                progress = 100f, note = Note.COUNTED, problem = failure?.problem, errorDetail = failure?.detail, errorStep = failure?.step)
         }
     }
 
@@ -556,7 +544,7 @@ internal class Downloads private constructor(private val app: Application) {
         if (names.isCompleted) return
         updateDownload(id) {
             if (it.phase == Phase.Cancelling || it.finished) it
-            else it.copy(phase = Phase.Processing, progress = -1f, status = "Adding the playlist name…")
+            else it.copy(phase = Phase.Processing, progress = -1f, note = Note.NAMING)
         }
         names.join()
     }
@@ -565,8 +553,8 @@ internal class Downloads private constructor(private val app: Application) {
     private suspend fun onlyNamed(id: String, names: Job) {
         finishNames(id, names)
         updateDownload(id) {
-            if (it.namedCount > 0) it.copy(phase = Phase.Done, progress = 100f, status = "")
-            else it.copy(phase = Phase.Failed, progress = -1f, status = "Failed", error = "The playlist name could not be added.")
+            if (it.namedCount > 0) it.copy(phase = Phase.Done, progress = 100f, note = null)
+            else it.copy(phase = Phase.Failed, progress = -1f, note = null, problem = Problem.NAME_NOT_ADDED)
         }
     }
 
@@ -576,14 +564,14 @@ internal class Downloads private constructor(private val app: Application) {
         inFlight.update { it + (key to making) }
     }
 
-    /** The message, details, and step for a failed download. */
+    /** The problem, details, and step for a failed download. */
     private fun describeFailure(e: Exception): ErrorMessages.Failure {
         if (e is DownloadStepFailure) {
             val cause = e.cause
             return ErrorMessages.describe(cause?.message, e.step, output = e.output,
                 errorType = cause?.javaClass?.simpleName)
         }
-        if (e is ConversionFailure) return ErrorMessages.Failure(e.message, e.detail ?: e.message, e.step)
+        if (e is ConversionFailure) return ErrorMessages.Failure(e.problem, e.detail, e.step)
         return ErrorMessages.describe(e.message, null, errorType = e.javaClass.simpleName)
     }
 
@@ -698,7 +686,7 @@ internal class Downloads private constructor(private val app: Application) {
     private suspend fun missingVideo(videoId: String): ConversionFailure {
         val file = items.value.lastOrNull {
             it.kind == MediaKind.VIDEO && it.itemCount == 1 && it.saved != null && LinkParser.videoId(it.url) == videoId
-        }?.saved ?: return ConversionFailure(ConversionFailure.GONE)
+        }?.saved ?: return ConversionFailure(Problem.VIDEO_GONE)
         val notAllowed = withContext(Dispatchers.IO) {
             try {
                 app.contentResolver.openFileDescriptor(file.uri, "r")?.close()
@@ -709,7 +697,7 @@ internal class Downloads private constructor(private val app: Application) {
                 false
             }
         }
-        return ConversionFailure(if (notAllowed) ConversionFailure.NOT_ALLOWED else ConversionFailure.GONE)
+        return ConversionFailure(if (notAllowed) Problem.VIDEO_NOT_ALLOWED else Problem.VIDEO_GONE)
     }
 
     /**
@@ -877,22 +865,11 @@ internal class Downloads private constructor(private val app: Application) {
         updateDownload(id) {
             when {
                 it.phase == Phase.Cancelling || it.phase == Phase.Waiting || it.finished -> it
-                processing -> it.copy(phase = Phase.Processing, progress = -1f, status = "Processing…")
-                progress >= 0f -> it.copy(
-                    phase = Phase.Downloading,
-                    progress = progress,
-                    status = "Downloading ${"%.1f".format(progress)}%" + totalSize(line) +
-                        if (etaSeconds > 0) " · ${DownloadViewModel.formatEta(etaSeconds)} left" else "",
-                )
+                processing -> it.copy(phase = Phase.Processing, progress = -1f)
+                progress >= 0f -> it.copy(phase = Phase.Downloading, progress = progress, transfer = Transfer.of(line, etaSeconds))
                 else -> it
             }
         }
-    }
-
-    /** ` of 5.2 MB`, when yt-dlp reports how large the file is. */
-    private fun totalSize(line: String): String {
-        val (bytes, estimate) = EntryDetails.totalSize(line) ?: return ""
-        return " of ${if (estimate) "about " else ""}${Formatter.formatShortFileSize(app, bytes)}"
     }
 
     private fun updateDownload(id: String, change: (DownloadItem) -> DownloadItem) = change { items ->

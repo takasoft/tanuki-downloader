@@ -6,7 +6,7 @@ import java.text.Normalizer
 /** Result of turning pasted or shared text into a YouTube video or playlist link. */
 sealed interface LinkResult {
     data class Valid(val url: String, val isPlaylist: Boolean = false) : LinkResult
-    data class Invalid(val reason: String) : LinkResult
+    data class Invalid(val reason: Problem) : LinkResult
 }
 
 /**
@@ -59,33 +59,32 @@ object LinkParser {
     fun videoUrl(id: String) = "https://www.youtube.com/watch?v=$id"
 
     fun parse(text: String?): LinkResult {
-        if (text.isNullOrBlank() || clean(text).isBlank()) return LinkResult.Invalid("Paste a YouTube link first.")
+        if (text.isNullOrBlank() || clean(text).isBlank()) return LinkResult.Invalid(Problem.NO_TEXT)
         val raw = links(text).firstOrNull()
-            ?: return LinkResult.Invalid("There's no link in that text. Paste a YouTube or YouTube Music link.")
+            ?: return LinkResult.Invalid(Problem.NO_LINK)
         val uri = try {
             URI(raw)
         } catch (e: Exception) {
-            return LinkResult.Invalid("That link could not be read.")
+            return LinkResult.Invalid(Problem.BAD_LINK)
         }
-        val host = uri.host?.lowercase() ?: return LinkResult.Invalid("That link has no website name.")
+        val host = uri.host?.lowercase() ?: return LinkResult.Invalid(Problem.NO_HOST)
         if (host !in youtubeHosts) {
-            return LinkResult.Invalid("Only YouTube links are supported.")
+            return LinkResult.Invalid(Problem.NOT_YOUTUBE)
         }
         val path = uri.path.orEmpty()
         val query = parseQuery(uri.rawQuery)
         if (host != "youtu.be" && path.trimEnd('/') == "/playlist") {
             val list = query["list"]
             return if (list.isNullOrBlank()) {
-                LinkResult.Invalid("That playlist link is missing its playlist ID.")
+                LinkResult.Invalid(Problem.NO_PLAYLIST_ID)
             } else if (PlaylistLinks.isAccountOnly(list)) {
-                LinkResult.Invalid("That playlist belongs to a signed-in account (like My Mix, Liked, or Watch later). " +
-                    "This app doesn't sign in. Save the songs to a public or unlisted playlist and share that instead.")
+                LinkResult.Invalid(Problem.ACCOUNT_PLAYLIST)
             } else {
                 LinkResult.Valid(uri.toString(), isPlaylist = true)
             }
         }
         val id = videoId(host, path, query)
-            ?: return LinkResult.Invalid("That YouTube link does not point to a video or playlist.")
+            ?: return LinkResult.Invalid(Problem.NO_VIDEO)
         return LinkResult.Valid(videoUrl(id))
     }
 

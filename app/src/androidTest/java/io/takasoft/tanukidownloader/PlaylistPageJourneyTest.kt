@@ -176,7 +176,7 @@ class PlaylistPageJourneyTest : Journey() {
         awaitFinished()
         assertEquals("Left $tag #2\nRight $tag #2", groupingOf(file))
         assertEquals(1, requests(shared))
-        assertEquals(listOf("Saved 2 of 2.", "Saved 1 of 2. Skipped 1 already saved or downloading."), history().map { it.status })
+        assertEquals(listOf("Saved 2 of 2.", "Saved 1 of 2. Skipped 1 already saved or downloading."), history().map { statusOf(it.toItem()) })
         assertNothingLeftBehind()
     }
 

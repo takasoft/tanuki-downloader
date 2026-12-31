@@ -18,8 +18,9 @@ class SharedIntentsTest {
 
     @Test
     fun theLinkBoxHintFollowsThePastedLinkSetting() {
-        for (queueLinks in listOf(true, false)) assertTrue("preview" in LinkInput.hint(previewPasted = true, queueLinks))
-        assertTrue("right away" in LinkInput.hint(previewPasted = false, queueLinks = false))
-        assertTrue("added to the queue" in LinkInput.hint(previewPasted = false, queueLinks = true))
+        fun hint(previewPasted: Boolean, queueLinks: Boolean) = FileWords.english.text(LinkInput.hint(previewPasted, queueLinks))
+        for (queueLinks in listOf(true, false)) assertTrue("preview" in hint(previewPasted = true, queueLinks))
+        assertTrue("right away" in hint(previewPasted = false, queueLinks = false))
+        assertTrue("added to the queue" in hint(previewPasted = false, queueLinks = true))
     }
 }

@@ -56,7 +56,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = "io.takasoft.tanukidownloader"
 TEST_PACKAGE = f"{PACKAGE}.test"
-RUNNER = f"{TEST_PACKAGE}/androidx.test.runner.AndroidJUnitRunner"
+RUNNER = f"{TEST_PACKAGE}/{PACKAGE}.EnglishTestRunner"  # It runs the app in English on any device.
 ARTIFACTS = f"/sdcard/Android/data/{PACKAGE}/files/test-artifacts"
 UPDATES = "/data/local/tmp/tanuki-update-test"  # Apps can read files here, but not in a folder adb makes in theirs.
 LOCAL_TRANSPORT = "com.android.localtransport/.LocalTransport"

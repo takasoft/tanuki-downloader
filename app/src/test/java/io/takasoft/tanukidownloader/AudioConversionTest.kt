@@ -64,13 +64,13 @@ class AudioConversionTest {
         for (raw in listOf("av_interleaved_write_frame(): No space left on device", "write failed: ENOSPC (No space left on device)")) {
             val failure = ConversionFailure.of(raw, FailedStep.SAVE)
             assertTrue(failure.outOfSpace)
-            assertEquals(ConversionFailure.NO_SPACE, failure.message)
+            assertEquals(Problem.NO_SPACE, failure.problem)
         }
         assertTrue(ConversionFailure.of("FFprobe's answer could not be read", FailedStep.CONVERT, free = 0).outOfSpace)
         // FFmpeg's output has the video's title in it, which must not be taken for a reason.
         val other = ConversionFailure.of("Error opening input: Private video about DRM [aaaaaaaaaaa].mp4", FailedStep.CONVERT)
         assertFalse(other.outOfSpace)
-        assertTrue(other.message, other.message.startsWith("This video could not be converted."))
+        assertTrue(FileWords.english.text(other.problem).startsWith("This video could not be converted."))
     }
 
     @Test fun onlySavedVideosAreOffered() {

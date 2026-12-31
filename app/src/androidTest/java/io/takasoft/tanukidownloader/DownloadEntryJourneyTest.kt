@@ -127,10 +127,10 @@ class DownloadEntryJourneyTest : Journey() {
         val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolders().relativePath(MediaKind.AUDIO))
         fun source(id: String) = DownloadSource("https://www.youtube.com/watch?v=$id", null)
         val single = DownloadItem("old-single", source(ids[0]).url, MediaKind.AUDIO, 1, phase = Phase.Done,
-            status = "Saved to Music/TanukiDownloader", saved = files[0].copy(durationMs = null, sizeBytes = null),
+            saved = files[0].copy(durationMs = null, sizeBytes = null),
             request = DownloadRequest(listOf(source(ids[0])), options), createdAt = 1, finishedAt = 2)
         val playlist = DownloadItem("old-list", "https://www.youtube.com/playlist?list=PLold", MediaKind.AUDIO, 2, phase = Phase.Done,
-            status = "Saved 2 of 2.", title = "Old List $tag", savedCount = 2,
+            note = Note.COUNTED, title = "Old List $tag", savedCount = 2,
             request = DownloadRequest(ids.drop(1).map(::source), options), createdAt = 3, finishedAt = 4)
         DownloadHistoryStore(history).write(listOf(single, playlist).map { it.toRecord() })
         for (field in listOf("source", "durationMs", "sizeBytes")) assertFalse(field, "\"$field\":" in history.readText())
@@ -252,7 +252,7 @@ class DownloadEntryJourneyTest : Journey() {
         val ids = List(count) { Fixtures.videoId() }
         DownloadHistoryStore(history).write(ids.mapIndexed { index, id ->
             DownloadItem("old-$index", "https://www.youtube.com/watch?v=$id", MediaKind.AUDIO, 1, phase = Phase.Cancelled,
-                status = "Cancelled", pageTitle = "Old entry $index $tag", channel = "Old channel", durationMs = 60_000L + index * 1_000,
+                pageTitle = "Old entry $index $tag", channel = "Old channel", durationMs = 60_000L + index * 1_000,
                 source = LinkSource.PASTED, createdAt = index + 1L, finishedAt = index + 2L).toRecord()
         })
         return ids

@@ -42,7 +42,7 @@ class DownloadHistoryDeviceTest {
             assertTrue(running.canRetry)
             // The saved file in the seeded history doesn't exist on this device.
             val done = waitFor { vm.state.value.downloads.firstOrNull { it.id == DONE_ID && it.fileMissing } }
-            assertEquals("Saved to Music/TanukiDownloader", done.status)
+            assertEquals("Music/TanukiDownloader", done.saved?.location)
 
             // Each change reaches the file: removing one item, then clearing the rest of the history.
             instrumentation.runOnMainSync { vm.remove(RUNNING_ID) }
@@ -86,7 +86,7 @@ class DownloadHistoryDeviceTest {
                 videoQuality = VideoQuality.AUTO, itemCount = 1, title = "History test song",
                 request = DownloadRequest(listOf(DownloadSource("https://youtu.be/aaaaaaaaaaa", "History test song")),
                     options),
-                phase = Phase.Done, status = "Saved to Music/TanukiDownloader", error = null, errorDetail = null,
+                phase = Phase.Done, note = null, problem = null, errorDetail = null,
                 file = SavedFileRecord("content://media/external_primary/audio/media/987654321",
                     "History test song [aaaaaaaaaaa].m4a", "audio/mp4", "Music/TanukiDownloader", MediaKind.AUDIO,
                     "History test song", null, null, null),
@@ -94,7 +94,7 @@ class DownloadHistoryDeviceTest {
                 createdAt = 1_766_000_000_000, finishedAt = 1_766_000_030_000,
             )
             val running = done.copy(id = RUNNING_ID, url = "https://youtu.be/bbbbbbbbbbb", kind = MediaKind.VIDEO,
-                title = null, phase = Phase.Downloading, status = "Downloading 40.0%", file = null,
+                title = null, phase = Phase.Downloading, file = null,
                 request = DownloadRequest(listOf(DownloadSource("https://youtu.be/bbbbbbbbbbb", null)),
                     options.copy(kind = MediaKind.VIDEO, relativePath = "Download/TanukiDownloader")),
                 finishedAt = null)

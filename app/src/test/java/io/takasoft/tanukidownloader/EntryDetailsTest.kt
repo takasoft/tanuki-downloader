@@ -7,7 +7,7 @@ import org.junit.Test
 class EntryDetailsTest {
     private val waiting = DownloadItem("a", "https://www.youtube.com/watch?v=aaaaaaaaaaa", MediaKind.VIDEO, 1)
 
-    private fun facts(item: DownloadItem) = EntryDetails.facts(item, size = { "$it B" }, items = { "$it items" })
+    private fun facts(item: DownloadItem) = EntryDetails.facts(item, FileWords.english)
 
     @Test fun aWaitingItemShowsWhatThePageReported() {
         assertEquals(listOf("Video · Auto"), facts(waiting))

@@ -1,7 +1,11 @@
 package io.takasoft.tanukidownloader
 
 import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
 import android.app.Instrumentation
+import android.app.LocaleManager
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
@@ -80,6 +84,28 @@ class UiDriver(private val instrumentation: Instrumentation) {
         throw AssertionError("Timed out after ${timeoutMs / 1000} s waiting for $description. On screen: ${screenText()}")
     }
 
+    /** Android's own dialogs are in the device's language, which the app doesn't have to share. */
+    private val system by lazy {
+        val app = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT < 33) app else app.createConfigurationContext(Configuration(app.resources.configuration).apply {
+            setLocales(app.getSystemService(LocaleManager::class.java).systemLocales)
+        })
+    }
+
+    /** A text of Android itself, by its name in Android's code. */
+    @SuppressLint("DiscouragedApi")
+    fun systemText(name: String): String = system.getString(Resources.getSystem().getIdentifier(name, "string", "android").also {
+        check(it != 0) { "This version of Android has no text $name" }
+    })
+
+    /** One of Android's texts with any names in it. */
+    private fun systemPattern(name: String) =
+        Regex(systemText(name).split(Regex("""%\d+[$]s""")).joinToString(".*") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
+
+    private val notResponding by lazy { listOf("anr_activity_application", "anr_activity_process", "anr_application_process", "anr_process").map(::systemPattern) }
+    private val stopped by lazy { listOf("aerr_application", "aerr_process", "aerr_application_repeated", "aerr_process_repeated").map(::systemPattern) }
+    private val appNames by lazy { listOf(instrumentation.targetContext, system).map { it.getString(R.string.app_name) } }
+
     /**
      * A busy emulator can show Android's "<app> isn't responding" or "<app> keeps stopping" dialog for
      * the launcher, Bluetooth, or another system app, which covers the app under test. Tapping Wait or
@@ -90,10 +116,11 @@ class UiDriver(private val instrumentation: Instrumentation) {
         val root = root() ?: return
         if (root.packageName?.toString() != "android") return
         val all = descendants(root).toList()
-        val message = all.mapNotNull { it.text?.toString() }
-            .firstOrNull { "isn't responding" in it || "keeps stopping" in it || "has stopped" in it } ?: return
-        if (instrumentation.targetContext.getString(R.string.app_name) in message) return
-        val answer = if ("isn't responding" in message) "Wait" else "Close app"
+        val texts = all.mapNotNull { it.text?.toString() }
+        val hangs = texts.firstOrNull { text -> notResponding.any { it.matches(text) } }
+        val message = hangs ?: texts.firstOrNull { text -> stopped.any { it.matches(text) } } ?: return
+        if (appNames.any { it in message }) return
+        val answer = systemText(if (hangs != null) "wait" else "aerr_close_app")
         all.firstOrNull { it.text?.toString() == answer }?.let { button ->
             Log.w("TanukiDownloader", "answering a system dialog: $message")
             generateSequence(button) { it.parent }.firstOrNull { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)

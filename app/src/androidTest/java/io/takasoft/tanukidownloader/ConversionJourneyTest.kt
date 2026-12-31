@@ -154,11 +154,11 @@ class ConversionJourneyTest : Journey() {
             }
             finishActivities()
         }
-        convert("Silent", ConversionFailure.NO_SOUND)
-        convert("Deleted", ConversionFailure.GONE)
+        convert("Silent", context.getString(Problem.NO_SOUND.text))
+        convert("Deleted", context.getString(Problem.VIDEO_GONE.text))
         convert("Broken", "This video could not be converted.")
         try {
-            convert("Foreign", ConversionFailure.NOT_ALLOWED)
+            convert("Foreign", context.getString(Problem.VIDEO_NOT_ALLOWED.text))
         } finally {
             shell("content delete --uri ${videos.getValue("Foreign").uri}")
         }
@@ -259,13 +259,13 @@ class ConversionJourneyTest : Journey() {
         val sources = videos.mapIndexed { index, video -> DownloadSource(link(idOf(video)), null, position = index + 1) }
         val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, videos[0].location, "Clips $tag")
         writeHistory(DownloadItem("list", "https://www.youtube.com/playlist?list=PLclips", MediaKind.VIDEO, 4, phase = Phase.Done,
-            status = "Saved 4 of 4.", title = "Clips $tag", savedCount = 4, request = DownloadRequest(sources, options),
+            note = Note.COUNTED, title = "Clips $tag", savedCount = 4, request = DownloadRequest(sources, options),
             createdAt = 1, finishedAt = 2, source = LinkSource.PASTED))
 
         launch()
         ui.clickAfterScrolling("Convert all to audio")
         scrollToText(Regex("^Saved 2 of 4\\. Skipped 1 already saved or downloading\\. 1 failed\\.$"), timeoutMs = 60_000)
-        scrollToText(Regex("^${Regex.escape(ConversionFailure.NO_SOUND)}$"))
+        scrollToText(Regex("^${Regex.escape(context.getString(Problem.NO_SOUND.text))}$"))
         awaitQueueEnd()
         for (index in listOf(0, 2)) {
             val song = store.findSaved(MediaKind.AUDIO, idOf(videos[index])).single()
@@ -321,7 +321,7 @@ class ConversionJourneyTest : Journey() {
 
     private fun entry(video: MediaStoreSaver.Saved, source: DownloadSource = DownloadSource(link(idOf(video)), null)) =
         DownloadItem("video-${idOf(video)}", source.url, MediaKind.VIDEO, 1, phase = Phase.Done,
-            status = "Saved to ${video.location}", saved = video, source = LinkSource.PASTED, createdAt = 1, finishedAt = 2,
+            saved = video, source = LinkSource.PASTED, createdAt = 1, finishedAt = 2,
             request = DownloadRequest(listOf(source), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, video.location)))
 
     private fun writeHistory(vararg items: DownloadItem) = DownloadHistoryStore(history).write(items.map { it.toRecord() })

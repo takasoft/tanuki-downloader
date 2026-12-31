@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +42,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -81,7 +83,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import java.util.Date
 
 private const val TAG = "TanukiDownloader"
 
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
                             onCheckDaily = updates::setDaily,
                             onTestVersions = updates::setTests,
                             onVersionPage = vm::openVersionPage,
+                            onLanguage = if (Build.VERSION.SDK_INT >= 33) ::openLanguages else null,
                             onClose = vm::closeSettings,
                         )
                     } else if (playlist != null) {
@@ -295,6 +297,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @RequiresApi(33)
+    private fun openLanguages() {
+        try {
+            startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Android has no language page", e)
+            toast(getString(R.string.no_language_page))
+        }
+    }
+
     private fun openLink(address: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
@@ -315,10 +327,9 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall)
+            AppTitle(Modifier.weight(1f))
             IconButton(onClick = onSettings) {
-                Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
+                Icon(Icons.Default.SettingsIcon, contentDescription = stringResource(R.string.settings))
             }
         }
     }
@@ -345,7 +356,7 @@ class MainActivity : ComponentActivity() {
                         vm.useLink(link.url)
                         showLinkBox()
                     }
-                    is LinkResult.Invalid -> toast("Open a YouTube video or playlist before using its link")
+                    is LinkResult.Invalid -> toast(getString(R.string.open_video_first))
                 }
             }
         }
@@ -360,7 +371,7 @@ class MainActivity : ComponentActivity() {
         try {
             YouTubeSearch.launch(this, query)
         } catch (_: ActivityNotFoundException) {
-            toast("No browser is available to search YouTube")
+            toast(getString(R.string.no_search_browser))
         }
     }
 
@@ -376,10 +387,10 @@ class MainActivity : ComponentActivity() {
             startActivity(view)
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "no app can open ${saved.mimeType}", e)
-            toast("No app on this phone can open this file")
+            toast(getString(R.string.no_player))
         } catch (e: SecurityException) {
             Log.w(TAG, "could not open ${saved.uri}", e)
-            toast("Android did not allow this file to open")
+            toast(getString(R.string.open_refused))
         }
     }
 
@@ -441,6 +452,7 @@ internal fun DownloaderScreen(
     /** News about an update of the app, above everything else. */
     banner: (@Composable () -> Unit)? = null,
 ) {
+    val english = rememberEnglish()
     val linkField = rememberSyncedFieldValue(state.url) { live().url }
     val url = linkField.value.text
     val isBatch = remember(url) { DownloadBatch.isBatch(url) }
@@ -476,12 +488,12 @@ internal fun DownloaderScreen(
                                 linkField.edit(next, { live().url }) { onUrlChange(it.text, it.composition != null) }
                             }
                         },
-                        label = { Text("Paste a link or type words to search") },
-                        placeholder = { Text("https://youtu.be/… or song name") },
+                        label = { Text(stringResource(R.string.link_box)) },
+                        placeholder = { Text(stringResource(R.string.link_box_example)) },
                         // There is no Paste button. The keyboard's clipboard suggestion and the box's own
                         // long-press Paste both arrive as one edit, which opens the link's preview or,
                         // with the "Pasted or typed" preview setting off, goes straight to the queue.
-                        supportingText = { Text(LinkInput.hint(state.previewPasted, state.queueLinks)) },
+                        supportingText = { Text(stringResource(LinkInput.hint(state.previewPasted, state.queueLinks))) },
                         maxLines = 5,
                         // The action must not change with the text. A changed action restarts the
                         // keyboard's input session, which makes Japanese and similar keyboards commit the
@@ -493,18 +505,18 @@ internal fun DownloaderScreen(
                     )
                     if (state.loadingPlaylist) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text("Loading playlist…")
-                        TextButton(onClick = onCancelPreview) { Text("Cancel") }
+                        Text(stringResource(R.string.loading_playlist))
+                        TextButton(onClick = onCancelPreview) { Text(stringResource(R.string.cancel)) }
                     } else if (state.preview == null) {
                         Button(onClick = primary, enabled = action != LinkInput.Action.NONE,
                             modifier = Modifier.fillMaxWidth().testTag("primaryAction")) {
-                            Text(when {
-                                action == LinkInput.Action.SEARCH -> "Search YouTube"
-                                isBatch -> "Download all in order"
-                                isPlaylist -> "Review playlist"
-                                state.previewPasted -> "Preview"
-                                else -> "Download"
-                            })
+                            Text(stringResource(when {
+                                action == LinkInput.Action.SEARCH -> R.string.search_youtube
+                                isBatch -> R.string.download_in_order
+                                isPlaylist -> R.string.review_playlist
+                                state.previewPasted -> R.string.preview
+                                else -> R.string.download
+                            }))
                         }
                         // Only where the button above downloads. A preview and a playlist's page have their own.
                         if (action == LinkInput.Action.DOWNLOAD && (isBatch || !isPlaylist && !state.previewPasted)) {
@@ -519,8 +531,8 @@ internal fun DownloaderScreen(
                         !it.finished && it.kind == state.kind && it.itemCount == 1 &&
                             LinkParser.videoId(it.url) == preview.videoId
                     }
-                    LinkPreviewCard(preview, state.kind, queued) { message, detail ->
-                        errorReport(message, detail, preview.url, formatName(state.kind, state.videoQuality),
+                    LinkPreviewCard(preview, state.kind, queued) { problem, detail ->
+                        errorReport(english.text(problem), detail, preview.url, reportFormat(state.kind, state.videoQuality),
                             FailedStep.INFO, null)
                     }
                 }
@@ -529,7 +541,7 @@ internal fun DownloaderScreen(
                         Modifier.testTag("batchNotice"),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
-                        Text(notice, modifier = Modifier.padding(16.dp),
+                        Text(rememberWords().text(notice), modifier = Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
@@ -537,17 +549,17 @@ internal fun DownloaderScreen(
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                         ErrorText(error, state.errorDetail, MaterialTheme.colorScheme.onErrorContainer,
                             Modifier.padding(16.dp).testTag("error"),
-                            report = { errorReport(error, state.errorDetail, state.url.ifBlank { null }, null, null, null) })
+                            report = { errorReport(english.text(error), state.errorDetail, state.url.ifBlank { null }, null, null, null) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = state.kind == MediaKind.VIDEO, onClick = { onKind(MediaKind.VIDEO) },
-                        label = { Text("Video (MP4)") },
+                        label = { Text(stringResource(R.string.format_video_plain)) },
                     )
                     FilterChip(
                         selected = state.kind == MediaKind.AUDIO, onClick = { onKind(MediaKind.AUDIO) },
-                        label = { Text("Audio (M4A)") },
+                        label = { Text(stringResource(R.string.format_audio)) },
                     )
                 }
                 if (state.kind == MediaKind.VIDEO) {
@@ -558,7 +570,7 @@ internal fun DownloaderScreen(
                     OutlinedTextField(
                         titleField.value,
                         onValueChange = { next -> titleField.edit(next, { live().title }) { onTitle(it.text) } },
-                        label = { Text("Custom title (optional)") },
+                        label = { Text(stringResource(R.string.custom_title)) },
                         singleLine = true, modifier = Modifier.fillMaxWidth().testTag("customTitle"),
                     )
                     val artistField = rememberSyncedFieldValue(state.artist) { live().artist }
@@ -567,19 +579,19 @@ internal fun DownloaderScreen(
                         OutlinedTextField(
                             artistField.value,
                             onValueChange = { next -> artistField.edit(next, { live().artist }) { onArtist(it.text) } },
-                            label = { Text("Artist (optional)") },
+                            label = { Text(stringResource(R.string.artist_optional)) },
                             singleLine = true, modifier = Modifier.weight(1f).testTag("customArtist"),
                         )
                         OutlinedTextField(
                             albumField.value,
                             onValueChange = { next -> albumField.edit(next, { live().album }) { onAlbum(it.text) } },
-                            label = { Text("Album (optional)") },
+                            label = { Text(stringResource(R.string.album_optional)) },
                             singleLine = true, modifier = Modifier.weight(1f).testTag("customAlbum"),
                         )
                     }
                 }
                 val location = state.folders.relativePath(state.kind)
-                Text("Save to: $location", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.save_to, location), style = MaterialTheme.typography.bodySmall)
                 Row(
                     Modifier.toggleable(state.overwrite, role = Role.Checkbox, onValueChange = onOverwrite)
                         .padding(vertical = 8.dp),
@@ -587,7 +599,7 @@ internal fun DownloaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = state.overwrite, onCheckedChange = null)
-                    Text("Overwrite existing files")
+                    Text(stringResource(R.string.overwrite))
                 }
                 if (state.preview != null) {
                     LinkPreviewActions(state.kind, onDownloadPreview, onAddToQueue, onDismissLinkPreview)
@@ -599,13 +611,13 @@ internal fun DownloaderScreen(
             item {
                 // The buttons move below the heading when the text is large.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Download queue", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.download_queue), modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleLarge)
                     FlowRow {
                         if (state.downloads.any { it.phase == Phase.Waiting }) {
                             TextButton(onClick = onStartAll) { Text(stringResource(R.string.start_all)) }
                         }
                         if (state.downloads.any { it.finished }) {
-                            TextButton(onClick = onClearFinished) { Text("Clear finished") }
+                            TextButton(onClick = onClearFinished) { Text(stringResource(R.string.clear_finished)) }
                         }
                     }
                 }
@@ -623,11 +635,12 @@ internal fun DownloaderScreen(
 @Composable
 private fun VideoQualityPicker(quality: VideoQuality, onSelect: (VideoQuality) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val words = rememberWords()
     Box {
-        OutlinedButton(onClick = { expanded = true }) { Text("Video quality: ${quality.label}") }
+        OutlinedButton(onClick = { expanded = true }) { Text(stringResource(R.string.video_quality, words.quality(quality))) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             VideoQuality.entries.forEach { option ->
-                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                DropdownMenuItem(text = { Text(words.quality(option)) }, onClick = {
                     onSelect(option)
                     expanded = false
                 })
@@ -636,10 +649,10 @@ private fun VideoQualityPicker(quality: VideoQuality, onSelect: (VideoQuality) -
     }
 }
 
-/** How a download's format is shown in its card and in error reports. */
-internal fun formatName(kind: MediaKind, quality: VideoQuality) =
+/** A download's format in error reports, which are in English. */
+internal fun reportFormat(kind: MediaKind, quality: VideoQuality) =
     if (kind == MediaKind.VIDEO) "Video · ${quality.label}" else "Audio"
 
-/** Builds the Copy error details text: message, details, link, format, step, and when it failed. */
+/** Builds the Copy error details text: the message in English, details, link, format, step, and when it failed. */
 internal typealias ErrorReporter =
     suspend (String, String?, String?, String?, FailedStep?, Long?) -> String

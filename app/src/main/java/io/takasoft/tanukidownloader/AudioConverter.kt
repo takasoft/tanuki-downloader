@@ -12,24 +12,17 @@ import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
- * Why a saved video could not be turned into a song. The message is complete, unlike yt-dlp's errors,
- * which [ErrorMessages] has to explain first.
+ * Why a saved video could not be turned into a song. The problem is known here, unlike with yt-dlp's errors,
+ * which [ErrorMessages] has to read first.
  */
 internal class ConversionFailure(
-    override val message: String,
+    val problem: Problem,
     val detail: String? = null,
     val step: FailedStep = FailedStep.CONVERT,
     /** A full phone fails every other video of a playlist too, so the rest isn't tried. */
     val outOfSpace: Boolean = false,
-) : Exception(message) {
+) : Exception(problem.name) {
     companion object {
-        const val NO_SOUND = "This video has no sound, so there is nothing to convert."
-        const val GONE = "This video is no longer on the phone, so it can't be converted."
-        const val NOT_ALLOWED = "Android no longer lets this app read this video, so it can't be converted. " +
-            "This happens when the app was reinstalled after the video was saved."
-        const val NO_SPACE = "The phone is out of storage space. Free up some space, then tap Retry."
-        private const val UNKNOWN = "Tap Retry. If it keeps failing, use Copy error details to report it."
-
         /**
          * The failure behind FFmpeg's or Android's own words in [raw]. Only a full phone is recognized,
          * because [raw] can also contain the video's title, which could look like any other cause.
@@ -37,8 +30,12 @@ internal class ConversionFailure(
          */
         fun of(raw: String?, step: FailedStep, free: Long = Long.MAX_VALUE): ConversionFailure {
             val full = free < 1_000_000 || raw.orEmpty().let { "No space left on device" in it || "ENOSPC" in it }
-            val what = if (step == FailedStep.SAVE) "The song could not be saved." else "This video could not be converted."
-            return ConversionFailure(if (full) NO_SPACE else "$what $UNKNOWN", ErrorMessages.detail(raw), step, full)
+            val problem = when {
+                full -> Problem.NO_SPACE
+                step == FailedStep.SAVE -> Problem.SONG_NOT_SAVED
+                else -> Problem.CONVERSION_FAILED
+            }
+            return ConversionFailure(problem, ErrorMessages.detail(raw), step, full)
         }
     }
 }
@@ -70,13 +67,13 @@ internal class AudioConverter(
         if (direct != null) return action(direct)
         val copy = File(work, "video.${video.displayName.substringAfterLast('.', "mp4")}")
         try {
-            val input = context.contentResolver.openInputStream(video.uri) ?: throw ConversionFailure(ConversionFailure.GONE)
+            val input = context.contentResolver.openInputStream(video.uri) ?: throw ConversionFailure(Problem.VIDEO_GONE)
             input.use { copy.outputStream().use(it::copyTo) }
             return action(copy)
         } catch (e: FileNotFoundException) {
-            throw ConversionFailure(ConversionFailure.GONE)
+            throw ConversionFailure(Problem.VIDEO_GONE)
         } catch (e: SecurityException) {
-            throw ConversionFailure(ConversionFailure.NOT_ALLOWED)
+            throw ConversionFailure(Problem.VIDEO_NOT_ALLOWED)
         } finally {
             copy.delete()
         }
@@ -102,7 +99,7 @@ internal class AudioConverter(
      */
     @Throws(IOException::class)
     fun extract(video: File, facts: Facts, song: File, work: File, onProgress: (Float) -> Unit) {
-        val codec = facts.audioCodec ?: throw ConversionFailure(ConversionFailure.NO_SOUND)
+        val codec = facts.audioCodec ?: throw ConversionFailure(Problem.NO_SOUND)
         val result = ffmpeg.run(ConvertCommands.extract(video, song, copy = codec == "aac"), work) { position ->
             facts.durationMs?.let { onProgress((position * 100f / it).coerceIn(0f, 100f)) }
         }

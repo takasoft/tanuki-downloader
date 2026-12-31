@@ -71,6 +71,7 @@ These were made from generated test media, not real songs or videos.
   full details on the clipboard for a bug report.
 - **Japanese and other input methods.** Text being composed by the keyboard is never cut off
   or sent early.
+- **English, Japanese, and Spanish.** The app follows your phone's language (see [Languages](#languages)).
 - **Updates in the app.** A banner tells you about a new version and its main changes. After a tap on
   Update, the app downloads it, checks it, and installs it (see [App updates](#app-updates)). What's new
   in the settings has the notes of recent versions, also offline.
@@ -79,6 +80,19 @@ These were made from generated test media, not real songs or videos.
   in Android's backup. The downloaded files themselves are not part of the app backup.
 
 The app needs Android 10 or newer on a 64-bit ARM or x86 device.
+
+## Languages
+
+The app is in English, Japanese (日本語), and Spanish (español). It uses the first of your phone's languages that it has, or
+English. On Android 13 and newer you can also pick a language just for this app, with **Language** in its settings. Downloads that
+are already in the list follow the change. The names of files, tags, and folders don't depend on the language.
+
+The release notes, the details of an error, and the report that **Copy error details** makes are always in English.
+
+Is a translation wrong, unnatural, or cut off? Please [open an issue](https://github.com/takasoft/tanuki-downloader/issues/new)
+with the text as the app shows it, the language, and how you would say it. A screenshot helps if something doesn't fit. You
+can also send a fix. The texts are in `strings.xml` files, and [CONTRIBUTING.md](CONTRIBUTING.md#translations) has a short
+glossary.
 
 ## Waiting for Wi-Fi
 
