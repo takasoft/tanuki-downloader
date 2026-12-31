@@ -42,7 +42,6 @@ internal data class DownloadRecord(
     val durationMs: Long? = null,
     val sizeBytes: Long? = null,
     val onWifi: Boolean = false,
-    val heldOn: String? = null,
     val doneSources: Set<Int> = emptySet(),
     val namedCount: Int = 0,
     val unnamedCount: Int = 0,
@@ -106,7 +105,7 @@ internal object DownloadHistory {
     fun restored(record: DownloadRecord): DownloadRecord = when {
         record.phase == Phase.Waiting && record.request == null -> record.copy(phase = Phase.Interrupted)
         record.phase in ACTIVE && record.phase != Phase.Cancelling && record.onWifi && record.request != null ->
-            record.copy(phase = Phase.Waiting, onWifi = false, heldOn = null, failedCount = 0)
+            record.copy(phase = Phase.Waiting, onWifi = false, failedCount = 0)
         record.phase == Phase.Cancelling -> record.copy(phase = Phase.Cancelled, finishedAt = record.finishedAt ?: record.createdAt)
         record.phase in ACTIVE -> record.copy(phase = Phase.Interrupted)
         else -> record
@@ -152,7 +151,6 @@ internal object DownloadHistory {
         .putOpt("durationMs", durationMs)
         .putOpt("sizeBytes", sizeBytes)
         .putOpt("onWifi", true.takeIf { onWifi })
-        .putOpt("heldOn", heldOn)
         .putOpt("doneSources", doneSources.takeIf { it.isNotEmpty() }?.let { JSONArray(it.sorted()) })
         .putOpt("namedCount", namedCount.takeIf { it > 0 })
         .putOpt("unnamedCount", unnamedCount.takeIf { it > 0 })
@@ -191,7 +189,6 @@ internal object DownloadHistory {
             durationMs = number("durationMs"),
             sizeBytes = number("sizeBytes"),
             onWifi = optBoolean("onWifi"),
-            heldOn = text("heldOn"),
             doneSources = optJSONArray("doneSources")?.let { list -> (0 until list.length()).map(list::getInt).toSet() }.orEmpty(),
             namedCount = optInt("namedCount"),
             unnamedCount = optInt("unnamedCount"),
@@ -325,7 +322,7 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
     },
     fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
     createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep, source = source, pageTitle = pageTitle,
-    channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi, heldOn = heldOn,
+    channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
     doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
 )
 
@@ -339,5 +336,5 @@ internal fun DownloadRecord.toItem() = DownloadItem(
     savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
     request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt, source = source,
     pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
-    heldOn = heldOn, doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
+    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
 )

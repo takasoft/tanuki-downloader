@@ -451,6 +451,8 @@ class LinkPreviewDeviceTest {
             vm.setKind(MediaKind.AUDIO)
             vm.setPreviewShared(false); vm.setPreviewPasted(false); vm.setPreviewSearch(false)
             vm.setQueueLinks(true)
+            // On Wi-Fi they would start by themselves.
+            vm.setStartOnWifi(false)
         }
         try {
             for ((source, id) in ids) {

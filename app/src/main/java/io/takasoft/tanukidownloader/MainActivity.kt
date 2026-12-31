@@ -131,8 +131,9 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val waitsForWifi = state.startOnWifi && state.downloads.any { it.phase == Phase.Waiting }
-                    LaunchedEffect(waitsForWifi) { if (waitsForWifi) askForNotifications() }
+                    // On Wi-Fi an added download starts at once, and shows its progress in a notification as well.
+                    val usesWifi = state.startOnWifi && state.downloads.any { it.phase == Phase.Waiting || it.runsOnWifi }
+                    LaunchedEffect(usesWifi) { if (usesWifi) askForNotifications() }
                     LaunchedEffect(state.queueEvent) {
                         val event = state.queueEvent ?: return@LaunchedEffect
                         when {
@@ -275,8 +276,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks for the progress notification once, when the first download waits for Wi-Fi. Everything works without
-     * it too, so a refusal is final here. Android's own settings can still turn it on.
+     * Asks for the progress notification once, when the first download waits for Wi-Fi or starts on it. Everything
+     * works without it too, so a refusal is final here. Android's own settings can still turn it on.
      */
     private fun askForNotifications() {
         val asked = getSharedPreferences("notifications", MODE_PRIVATE)
@@ -626,7 +627,7 @@ internal fun DownloaderScreen(
             items(state.downloads.asReversed(), key = { it.id }) { item ->
                 DownloadEntry(item, onCancel = { onCancelDownload(item.id) }, onRemove = { onRemoveDownload(item.id) },
                     onRetry = { onRetryDownload(item.id) }, onConvert = { onConvert(item.id) }, onPlay, onShare, errorReport,
-                    startOnWifi = state.startOnWifi, onStart = { onStartWaiting(item.id) })
+                    startOnWifi = state.startOnWifi, connection = state.connection, onStart = { onStartWaiting(item.id) })
             }
         }
     }

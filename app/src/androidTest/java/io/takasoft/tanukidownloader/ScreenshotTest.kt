@@ -33,7 +33,8 @@ class ScreenshotTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
 
-    @get:Rule val artifacts = FailureArtifacts(instrumentation)
+    @get:Rule(order = 0) val network = WifiRule()
+    @get:Rule(order = 1) val artifacts = FailureArtifacts(instrumentation)
     private val ui = UiDriver(instrumentation)
     private val store = MediaStoreSaver(context)
     private val work = File(context.cacheDir, "screenshot-test")
@@ -155,7 +156,8 @@ class ScreenshotTest {
             ui.click("Back")
             ui.findLabel("Download queue")
 
-            // Added on the emulator's Wi-Fi, so they wait. Mobile data isn't needed for these.
+            // Without Wi-Fi, so they wait.
+            network.off()
             ui.waitFor("the top of the list") {
                 val list = ui.nodes().firstOrNull { it.isScrollable }
                 Unit.takeIf { list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true }

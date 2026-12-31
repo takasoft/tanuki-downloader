@@ -337,7 +337,7 @@ class UpdateJourneyTest : Journey() {
         assertTrue(onMain { pause() })
         share("https://youtu.be/$id")
         ui.waitFor("the song in the queue") { Unit.takeIf { onMain { items.value.map { it.phase } } == listOf(Phase.Waiting) } }
-        onMain { startOnWifi(Connection("another", validated = true)) }
+        onMain { startOnWifi(Connection(wifi = true, validated = true)) }
         Thread.sleep(2_000)
         assertEquals(listOf(Phase.Waiting), onMain { items.value.map { it.phase } })
         assertFalse(server.requests().any { it.path.startsWith("/watch") })

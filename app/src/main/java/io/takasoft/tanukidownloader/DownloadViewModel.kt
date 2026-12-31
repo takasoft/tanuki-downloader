@@ -60,8 +60,10 @@ data class UiState(
     val previewSearch: Boolean = DownloadViewModel.DEFAULT_PREVIEW_SEARCH,
     /** What links do that open no preview: only wait in the queue, or start downloading at once. A tapped button does what it says. */
     val queueLinks: Boolean = DownloadViewModel.DEFAULT_QUEUE_LINKS,
-    /** Whether waiting downloads start when the phone connects to Wi-Fi. */
+    /** Whether waiting downloads start when the phone is on Wi-Fi. */
     val startOnWifi: Boolean = DownloadViewModel.DEFAULT_START_ON_WIFI,
+    /** What the phone is connected to, so a waiting download can say why it doesn't start. */
+    val connection: Connection = Connection(),
     /** Where the link in the box came from. Its download keeps this, with or without a preview. */
     val linkSource: LinkSource = LinkSource.PASTED,
     /** A link that just joined the queue, until the screen has shown it. */
@@ -141,8 +143,6 @@ data class DownloadItem(
     val coverFile: Uri? = null,
     /** Wi-Fi started this download, so it only goes on while there is Wi-Fi. */
     val onWifi: Boolean = false,
-    /** The Wi-Fi connection the phone had when this waiting item was added. Only another one starts it. */
-    val heldOn: String? = null,
     /** The indexes of a playlist's videos that are done, so an item that went back to waiting skips them. */
     val doneSources: Set<Int> = emptySet(),
     /** How many of [DownloadRequest.named] have the playlist's name now, and how many couldn't get it. */
@@ -261,6 +261,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         previewSearch = preferences.getBoolean(PREVIEW_SEARCH, DEFAULT_PREVIEW_SEARCH),
         queueLinks = preferences.getBoolean(QUEUE_LINKS, DEFAULT_QUEUE_LINKS),
         startOnWifi = queue.wifi.enabled,
+        connection = queue.wifi.connection.value,
         settingsOpen = handle[SETTINGS_PAGE] ?: false,
         versionPage = handle.get<String>(VERSION_PAGE)?.let { saved -> VersionPage.entries.firstOrNull { it.name == saved } },
     ))
@@ -288,6 +289,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
                 state.playlist?.let { putByteArray(PLAYLIST_PAGE, SavedPlaylistPage(state.url, state.linkSource, state.overwrite, it).encode()) }
             }
         }
+        viewModelScope.launch { queue.wifi.connection.collect { connection -> _state.update { it.copy(connection = connection) } } }
         // A download can finish while the page is open, so its saved marks follow the queue.
         viewModelScope.launch {
             _state.map { state -> if (state.playlist == null) null else state.downloads.map { it.saved?.uri to it.savedCount } }
@@ -601,7 +603,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     /**
      * "Add to queue", which is next to every Download button. It does the same, except that nothing downloads
-     * until the user taps Start or the phone connects to Wi-Fi.
+     * until the user taps Start or the phone is on Wi-Fi.
      */
     fun addToQueue() {
         val current = _state.value

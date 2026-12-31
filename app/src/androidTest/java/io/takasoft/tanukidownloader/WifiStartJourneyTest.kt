@@ -2,8 +2,11 @@ package io.takasoft.tanukidownloader
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -23,15 +27,17 @@ import java.util.concurrent.CountDownLatch
 @RunWith(AndroidJUnit4::class)
 class WifiStartJourneyTest : Journey() {
     @get:Rule(order = -1) val network = WifiRule()
+    private val settings = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
 
-    /** On the Wi-Fi the phone already has, added downloads wait. Start runs one, and Start all the rest. */
+    /** With "Start on Wi-Fi" off, added downloads wait, also on Wi-Fi. Start runs one, and Start all the rest. */
     @Test
     fun addedDownloadsWaitUntilTheyAreStarted() {
         val ids = List(3) { song("Queue $it") }
+        settings.edit().putBoolean("start_on_wifi", false).commit()
         launch()
         ui.select("Audio (M4A)")
         for (id in ids) add(id)
-        ui.scrollTo("Waiting. Tap Start, or it starts the next time Wi-Fi connects.")
+        ui.scrollTo("Waiting. Tap Start to download.")
         SystemClock.sleep(5_000)
         assertEquals("nothing may start by itself", emptySet<String>(), asked(ids))
 
@@ -56,6 +62,145 @@ class WifiStartJourneyTest : Journey() {
         awaitSaved(MediaKind.AUDIO, ids[1])
         awaitPhases(List(3) { Phase.Done })
         assertNothingLeftBehind()
+    }
+
+    /**
+     * On the Wi-Fi that the phone already has, everything that is added starts by itself: one link, several links,
+     * and a playlist. They still belong to Wi-Fi, so one that runs goes back to waiting without it.
+     */
+    @Test
+    fun whatIsAddedOnWifiStartsAtOnce() {
+        val tag = Fixtures.tag()
+        val release = CountDownLatch(1)
+        val held = song("Held on Wi-Fi", release)
+        val single = song("Single")
+        val several = List(2) { song("Several $it") }
+        val listed = List(2) { song("Listed $it") }
+        TestHooks.playlistJson = { _, _ ->
+            JSONObject().put("_type", "playlist").put("id", "PLnow$tag").put("title", "Now $tag").put("entries",
+                JSONArray(listed.map { JSONObject().put("id", it).put("title", "Listed") })).toString()
+        }
+        // Several pasted links are handled right away, as this setting says.
+        settings.edit().putBoolean("queue_links", true).commit()
+        try {
+            launch()
+            ui.select("Audio (M4A)")
+            add(single)
+            awaitSaved(MediaKind.AUDIO, single)
+            ui.pasteLink(several.joinToString("\n") { "https://youtu.be/$it" })
+            several.forEach { awaitSaved(MediaKind.AUDIO, it) }
+            toTop()
+            ui.pasteLink("https://www.youtube.com/playlist?list=PLnow$tag")
+            ui.findLabel("2 selected", timeoutMs = 30_000)
+            ui.click("Add to queue")
+            listed.forEach { awaitSaved(MediaKind.AUDIO, it) }
+            awaitPhases(List(4) { Phase.Done })
+
+            toTop()
+            add(held)
+            awaitAsked(held, 1)
+            network.off()
+            awaitPhases(List(4) { Phase.Done } + Phase.Waiting)
+            ui.scrollTo("Waiting for Wi-Fi.")
+            network.on()
+            awaitAsked(held, 2)
+        } finally {
+            release.countDown()
+        }
+        awaitSaved(MediaKind.AUDIO, held)
+        awaitPhases(List(5) { Phase.Done })
+        assertNothingLeftBehind()
+    }
+
+    /** What was cancelled or failed stays that way, although the phone is still on the Wi-Fi that started it. */
+    @Test
+    fun cancelledAndFailedDownloadsDontStartAgain() {
+        val ids = listOf(song("Cancelled here", CountDownLatch(1)), song("Cancelled in the notification", CountDownLatch(1)))
+        // Nothing is served for this one.
+        val broken = Fixtures.videoId()
+        launch()
+        ui.select("Audio (M4A)")
+        add(ids[0])
+        awaitAsked(ids[0], 1)
+        ui.clickAfterScrolling("Cancel")
+        awaitPhases(listOf(Phase.Cancelled))
+        toTop()
+        add(ids[1])
+        awaitAsked(ids[1], 1)
+        checkNotNull(ui.waitFor("the progress notification") { notification() }).actions.single().actionIntent.send()
+        awaitPhases(listOf(Phase.Cancelled, Phase.Cancelled))
+        toTop()
+        add(broken)
+        val ended = listOf(Phase.Cancelled, Phase.Cancelled, Phase.Failed)
+        awaitPhases(ended)
+
+        // Neither at once, nor when the app is opened again.
+        SystemClock.sleep(5_000)
+        closeScreens()
+        launch()
+        SystemClock.sleep(5_000)
+        assertEquals(ended, phases())
+        assertEquals(listOf(1, 1), ids.map { requests(it).size })
+        assertNothingLeftBehind()
+    }
+
+    /** Metered Wi-Fi starts nothing, and the entry says why. Once it isn't metered, the download starts, also with the app closed. */
+    @Test
+    fun meteredWifiDoesntStartADownload() {
+        val id = song("Metered song")
+        network.metered(true)
+        launch()
+        ui.select("Audio (M4A)")
+        add(id)
+        ui.scrollTo("Waiting, because this Wi-Fi is metered. Tap Start to download anyway.")
+        SystemClock.sleep(5_000)
+        assertEquals(emptySet<String>(), asked(listOf(id)))
+        closeScreens()
+        SystemClock.sleep(3_000)
+        assertEquals(emptySet<String>(), asked(listOf(id)))
+        network.metered(false)
+        awaitSaved(MediaKind.AUDIO, id)
+        awaitPhases(listOf(Phase.Done))
+    }
+
+    /** On Wi-Fi without working internet the traffic goes over mobile data, so nothing starts, and the entry says why. */
+    @Test
+    fun wifiWithoutInternetDoesntStartADownload() {
+        val id = song("Offline song")
+        network.off()
+        launch()
+        ui.select("Audio (M4A)")
+        add(id)
+        ui.scrollTo("Waiting for Wi-Fi.")
+        network.onWithoutInternet()
+        ui.scrollTo("Waiting, because this Wi-Fi has no internet yet.")
+        SystemClock.sleep(5_000)
+        assertEquals(emptySet<String>(), asked(listOf(id)))
+    }
+
+    /**
+     * Older versions saved the Wi-Fi connection that an item was added on, and didn't start it there. After
+     * the update it starts when the app is opened, on that same connection.
+     */
+    @Test
+    fun itemsHeldBackByAnOlderVersionStart() {
+        val id = song("Held song")
+        settings.edit().putBoolean("start_on_wifi", false).commit()
+        launch()
+        ui.select("Audio (M4A)")
+        add(id)
+        val history = File(context.filesDir, DownloadHistory.FILE_NAME)
+        ui.waitFor("the song in the saved queue") { Unit.takeIf { history.isFile && "\"Waiting\"" in history.readText() } }
+        finishActivities()
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val saved = JSONObject(history.readText())
+        saved.getJSONArray("items").getJSONObject(0).put("heldOn", "$boot:${checkNotNull(manager.activeNetwork).networkHandle}")
+        history.writeText(saved.toString())
+        settings.edit().remove("start_on_wifi").commit()
+        launch()
+        awaitSaved(MediaKind.AUDIO, id)
+        awaitPhases(listOf(Phase.Done))
     }
 
     /**
@@ -180,7 +325,7 @@ class WifiStartJourneyTest : Journey() {
         assertNothingLeftBehind()
     }
 
-    /** With the setting off nothing starts, and turning it on doesn't start anything on the Wi-Fi the phone has. */
+    /** With the setting off nothing starts, and turning it on starts what waits on the Wi-Fi the phone has. */
     @Test
     fun theSettingTurnsItOff() {
         val id = song("Setting song")
@@ -196,22 +341,19 @@ class WifiStartJourneyTest : Journey() {
 
         toTop()
         switchSetting(from = false)
-        ui.scrollTo("Waiting. Tap Start, or it starts the next time Wi-Fi connects.")
-        SystemClock.sleep(6_000)
-        assertEquals(emptySet<String>(), asked(listOf(id)))
-        network.off()
-        network.on()
         awaitSaved(MediaKind.AUDIO, id)
         awaitPhases(listOf(Phase.Done))
     }
 
     /**
-     * With "New links" set to "Add to queue", a shared link only waits. The entry comes on screen and says so, a
-     * second share doesn't start it, and the next Wi-Fi connection does.
+     * With "New links" set to "Add to queue", a shared link waits for Wi-Fi. The entry comes on screen and says so, a
+     * second share doesn't start it, and Wi-Fi does. The next one starts at once.
      */
     @Test
     fun aSharedLinkWaitsForWifiWhenTheSettingSaysSo() {
         val id = song("Shared later")
+        val next = song("Shared on Wi-Fi")
+        network.off()
         launch()
         ui.select("Audio (M4A)")
         openSettings()
@@ -221,7 +363,7 @@ class WifiStartJourneyTest : Journey() {
         share("https://youtu.be/$id")
         ui.waitFor("the waiting entry on screen") {
             val shown = ui.nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
-            Unit.takeIf { "Waiting. Tap Start, or it starts the next time Wi-Fi connects." in shown && "Start" in shown && "Shared link" in shown }
+            Unit.takeIf { "Waiting for Wi-Fi." in shown && "Start" in shown && "Shared link" in shown }
         }
         share("https://youtu.be/$id")
         awaitToast(context.getString(R.string.already_queued))
@@ -235,10 +377,11 @@ class WifiStartJourneyTest : Journey() {
         openSettings()
         assertTrue(generateSequence(ui.scrollTo("Add to queue")) { it.parent }.first { it.isCheckable }.isChecked)
         closeSettings()
-        network.off()
         network.on()
         awaitSaved(MediaKind.AUDIO, id)
-        awaitPhases(listOf(Phase.Done))
+        share("https://youtu.be/$next")
+        awaitSaved(MediaKind.AUDIO, next)
+        awaitPhases(listOf(Phase.Done, Phase.Done))
         assertNothingLeftBehind()
     }
 

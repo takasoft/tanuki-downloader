@@ -18,9 +18,9 @@ import java.io.File
 /**
  * Android starts the app by itself when Wi-Fi connects, after the app was killed or the phone was restarted. The
  * steps are separate instrumentation calls, chosen with the `wifiStart` argument: `add` refuses the notification
- * permission, adds a song without Wi-Fi, and ends in a crash report because the process dies. `addOnWifi` does the
- * same on Wi-Fi, where the song must wait. The release gate then turns Wi-Fi on, turns it off and on, or restarts the
- * emulator, and `verify` checks what the app did before the test opened it.
+ * permission, adds a song without Wi-Fi, and ends in a crash report because the process dies. `addOnMeteredWifi` does
+ * the same on metered Wi-Fi, where the song must wait. The release gate then turns Wi-Fi on, restarts the emulator
+ * first, or changes to Wi-Fi that isn't metered, and `verify` checks what the app did before the test opened it.
  *
  * No test code runs in the app that Android starts, so nothing could point it at the fixture server. The song is
  * therefore already saved, which the app finds out without asking the internet.
@@ -42,14 +42,14 @@ class WifiStartKilledTest {
         val step = InstrumentationRegistry.getArguments().getString("wifiStart")
         assumeTrue("Run with -e wifiStart <step>", step != null)
         when (step) {
-            "add" -> add(onWifi = false)
-            "addOnWifi" -> add(onWifi = true)
+            "add" -> add(onMeteredWifi = false)
+            "addOnMeteredWifi" -> add(onMeteredWifi = true)
             "verify" -> verify()
             else -> error("Unknown step $step")
         }
     }
 
-    private fun add(onWifi: Boolean) {
+    private fun add(onMeteredWifi: Boolean) {
         val id = Fixtures.videoId()
         check(notes.edit().putString("id", id).commit())
         context.deleteSharedPreferences("notifications")
@@ -61,7 +61,7 @@ class WifiStartKilledTest {
         val server = FixtureServer()
         server.redirectVideos()
         TestHooks.previewBase = server.url("")
-        WifiRule().apply { before() }.let { if (!onWifi) it.off() }
+        WifiRule().apply { before() }.let { if (onMeteredWifi) it.metered(true) else it.off() }
 
         instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         ui.findLabel("Paste a link or type words to search")
@@ -74,8 +74,8 @@ class WifiStartKilledTest {
             }
             assertTrue(refuse.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
         }
-        ui.scrollTo(if (onWifi) "Waiting. Tap Start, or it starts the next time Wi-Fi connects." else "Waiting for Wi-Fi.")
-        if (onWifi) SystemClock.sleep(5_000)
+        ui.scrollTo(if (onMeteredWifi) "Waiting, because this Wi-Fi is metered. Tap Start to download anyway." else "Waiting for Wi-Fi.")
+        if (onMeteredWifi) SystemClock.sleep(5_000)
         ui.waitFor("the waiting song in the saved queue") { Unit.takeIf { history.isFile && "\"Waiting\"" in history.readText() } }
         Process.killProcess(Process.myPid())
         error("the process should be dead")
