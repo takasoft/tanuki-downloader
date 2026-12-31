@@ -283,7 +283,14 @@ private fun AppVersion(
     onPage: (VersionPage) -> Unit,
 ) {
     val check = update.check
-    Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME), modifier = Inset)
+    // With large text the name and version go below the logo.
+    FlowRow(Inset, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Logo(56.dp)
+        Column(Modifier.align(Alignment.CenterVertically)) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.app_version, BuildConfig.VERSION_NAME))
+        }
+    }
     if (!update.canUpdate) {
         Text(stringResource(R.string.own_build), Inset, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }

@@ -25,6 +25,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `SettingsPage.kt` draws every setting. Folder edits stay on the page until Save.
 - `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
   checked, and packs the page for Android to keep while the app is in the background.
+- `Logo.kt` draws the app's icon beside its name, from the launcher's own layers. There is no other image of it to update.
 - `AppUpdate.kt`: the app's own updates, from the daily check to the installation, and when What's new shows.
   `Releases.kt` reads GitHub's answer, picks the version and file, and reads the notes' Markdown. `UpdateFiles.kt`
   has the requests, the checks of a downloaded APK, and the notes saved on the phone. `UpdatePage.kt` draws the banner

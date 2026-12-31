@@ -327,8 +327,7 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.app_name), modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineSmall)
+            AppTitle(Modifier.weight(1f))
             IconButton(onClick = onSettings) {
                 Icon(Icons.Default.SettingsIcon, contentDescription = stringResource(R.string.settings))
             }
