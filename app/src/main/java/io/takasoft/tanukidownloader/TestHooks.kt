@@ -11,8 +11,11 @@ import com.yausername.youtubedl_android.YoutubeDL
  * users. See "Tests" in the README.
  */
 internal object TestHooks {
-    /** Maps a YouTube video link to the address yt-dlp downloads instead. */
-    @Volatile var videoSource: ((youtubeUrl: String) -> String)? = null
+    /** Maps a link to the address yt-dlp downloads instead. */
+    @Volatile var videoSource: ((url: String) -> String)? = null
+
+    /** How many bytes of a file without a known size are downloaded, instead of [Downloads.MAX_UNKNOWN_BYTES]. */
+    @Volatile var maxUnknownBytes: Long? = null
 
     /**
      * Answers yt-dlp's flat playlist listing (`--dump-single-json`) for a playlist link, in the same

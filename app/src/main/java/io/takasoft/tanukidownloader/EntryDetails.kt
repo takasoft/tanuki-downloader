@@ -5,10 +5,15 @@ import kotlin.math.roundToInt
 
 /** What a download queue entry says about its video and how its download goes. Free of Android classes, so JVM tests can run it. */
 internal object EntryDetails {
-    /** The saved file's own title first, because its tags are what a player shows. */
-    fun title(item: DownloadItem): String =
-        listOfNotNull(item.saved?.title, item.title, item.pageTitle, item.saved?.displayName).firstOrNull { it.isNotBlank() }
-            ?: item.url
+    /**
+     * The saved file's own title first, because its tags are what a player shows. Android doesn't read the tags of every
+     * type, such as WebM, and then gives the file's name, which ends with the video's ID.
+     */
+    fun title(item: DownloadItem): String {
+        val file = item.saved
+        val own = file?.title?.takeUnless { OutputFiles.videoIdFromName(file.displayName) != null && it == file.displayName.substringBeforeLast('.') }
+        return listOfNotNull(own, item.title, item.pageTitle, file?.title, file?.displayName).firstOrNull { it.isNotBlank() } ?: item.url
+    }
 
     /** The artist, or the channel when no artist is known. A playlist has neither. */
     fun artist(item: DownloadItem): String? =
@@ -90,8 +95,10 @@ internal object EntryDetails {
     }
 
     private fun downloading(item: DownloadItem, words: Words): String {
-        val percent = words.percent(item.progress.coerceAtLeast(0f), digits = 1)
         val transfer = item.transfer
+        // Without a known size there is no percentage, and the download may never end.
+        if (transfer?.received != null) return words.text(R.string.status_downloading_so_far, words.size(transfer.received))
+        val percent = words.percent(item.progress.coerceAtLeast(0f), digits = 1)
         val progress = when {
             transfer?.bytes == null -> words.text(R.string.status_downloading, percent)
             transfer.estimated -> words.text(R.string.status_downloading_of_about, percent, words.size(transfer.bytes))
@@ -134,6 +141,13 @@ internal object EntryDetails {
      */
     fun totalSize(line: String): Pair<Long, Boolean>? {
         val (estimate, number, unit) = TOTAL.find(line)?.destructured ?: return null
+        return bytes(number, unit)?.let { it to estimate.isNotEmpty() }
+    }
+
+    /** What has arrived of a file whose size the server doesn't tell, such as `[download]   1.00MiB at  500.00KiB/s (00:00:02)`. */
+    fun receivedSize(line: String): Long? = RECEIVED.find(line)?.destructured?.let { (number, unit) -> bytes(number, unit) }
+
+    private fun bytes(number: String, unit: String): Long? {
         val factor = when (unit) {
             "KiB" -> 1L shl 10
             "MiB" -> 1L shl 20
@@ -141,8 +155,9 @@ internal object EntryDetails {
             "TiB" -> 1L shl 40
             else -> 1L
         }
-        return number.toDoubleOrNull()?.let { (it * factor).toLong() to estimate.isNotEmpty() }
+        return number.toDoubleOrNull()?.let { (it * factor).toLong() }
     }
 
     private val TOTAL = Regex("""% of\s+(~?)\s*([\d.]+)(B|KiB|MiB|GiB|TiB)\b""")
+    private val RECEIVED = Regex("""^\[download]\s+([\d.]+)(B|KiB|MiB|GiB|TiB)\s+at\b""")
 }

@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import android.util.Log
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.IOException
 
@@ -61,7 +62,10 @@ class MediaStoreSaver(private val context: Context) {
             else VideoRoot.entries.map { it.directory }
         require(root in roots && DownloadNames.validFolder(relativePath.substringAfter('/', "")))
         val resolver = context.contentResolver
+        // Android's own list, because MediaStore adds another ending to a name that doesn't go with the type.
         val mimeType = OutputFiles.mimeTypeFor(file)
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())?.takeIf { it.startsWith(kind.name.lowercase() + "/") }
+            ?: throw IOException("Android has no ${kind.name.lowercase()} type for .${file.extension} files")
         val collection = collection(kind)
         val folder = relativePath
         // MediaStore rejects Download as a Video.Media path, so videos saved there are created through Downloads.
@@ -128,7 +132,7 @@ class MediaStoreSaver(private val context: Context) {
         return if (width > 0 && height > 0) "$width × $height" else null
     }
 
-    /** This app's saved copies of [videoId], newest first, so a new download can skip or replace them. */
+    /** This app's saved copies of a [LinkParser.itemId], newest first, so a new download can skip or replace them. */
     fun findSaved(kind: MediaKind, videoId: String): List<Saved> = query(kind, videoId, null)
         .filter { OutputFiles.videoIdFromName(it.displayName) == videoId }
 

@@ -89,7 +89,7 @@ internal fun DownloadEntry(
         .pointerInput(Unit) { detectTapGestures { expanded = !expanded } }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EntryThumbnail(item.thumbnailFile, item.thumbnailVideoId)
+                EntryThumbnail(item.thumbnailFile, item.webPicture)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(EntryDetails.title(item), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                         maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
@@ -185,7 +185,7 @@ private val THUMBNAIL_WIDTH = 88.dp
  * that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
  */
 @Composable
-internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_WIDTH) {
+internal fun EntryThumbnail(file: Uri?, webPicture: String?, width: Dp = THUMBNAIL_WIDTH) {
     val context = LocalContext.current
     Box(
         Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
@@ -194,9 +194,9 @@ internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_
     ) {
         val pixels = with(LocalDensity.current) { THUMBNAIL_WIDTH.roundToPx() }
         // Kept while a better one loads, so the picture doesn't blink when the download is saved.
-        var image by remember { mutableStateOf(EntryThumbnails.cached(file, videoId)) }
-        LaunchedEffect(file, videoId, pixels) {
-            EntryThumbnails.load(context.applicationContext, file, videoId, pixels, pixels * 9 / 16)?.let { image = it }
+        var image by remember { mutableStateOf(EntryThumbnails.cached(file, webPicture)) }
+        LaunchedEffect(file, webPicture, pixels) {
+            EntryThumbnails.load(context.applicationContext, file, webPicture, pixels, pixels * 9 / 16)?.let { image = it }
         }
         image?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

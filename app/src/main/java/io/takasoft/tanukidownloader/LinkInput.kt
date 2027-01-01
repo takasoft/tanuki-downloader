@@ -5,8 +5,8 @@ import androidx.annotation.StringRes
 /**
  * Decides what the link box does with its text.
  *
- * Text with a YouTube link, with or without `https://`, opens that video's preview (or a playlist's
- * review). Any other text is treated as YouTube search words. Text is read through [LinkParser.clean],
+ * Text with a link opens that video's preview (or a YouTube playlist's review). Only YouTube links also work
+ * without `https://`. Any other text is treated as YouTube search words. Text is read through [LinkParser.clean],
  * the same as everywhere else. A link that arrives all at once (the keyboard's clipboard suggestion,
  * or the box's long-press Paste) opens its preview right away, or goes straight to the queue when
  * the "Pasted or typed" preview setting is off. Typing one character at a time never does anything by itself, even
@@ -44,7 +44,7 @@ internal object LinkInput {
     fun pressedEnter(old: String, new: String): Boolean = new.length == old.length + 1 && inserted(old, new) == "\n"
 
     /**
-     * True when the change from [old] to [new] pasted at least one complete, supported YouTube link.
+     * True when the change from [old] to [new] pasted at least one complete link that [LinkParser] accepts.
      * Single-character edits and keyboard suggestions that only finish part of a link don't count.
      */
     fun pastedLink(old: String, new: String): Boolean {

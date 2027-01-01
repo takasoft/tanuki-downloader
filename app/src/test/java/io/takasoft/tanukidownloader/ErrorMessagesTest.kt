@@ -22,7 +22,7 @@ class ErrorMessagesTest {
             failure.detail)
         assertTrue(english.text(failure.problem).startsWith("The connection dropped during the download"))
         val serverError = "ERROR: \r[download] Got error: HTTP Error 503: Service Unavailable. Giving up after 10 retries"
-        assertTrue(friendly(serverError).startsWith("YouTube's server stopped responding"))
+        assertTrue(friendly(serverError).startsWith("The site's server stopped responding"))
     }
 
     @Test fun aBareErrorFallsBackToEarlierLinesAndNamesTheStep() {
@@ -99,7 +99,7 @@ class ErrorMessagesTest {
     @Test fun recognizedCausesSayWhatToDo() {
         assertTrue(friendly("ERROR: [youtube] x: HTTP Error 429: Too Many Requests").contains("limiting"))
         assertTrue(friendly("ERROR: unable to download video data: HTTP Error 403: Forbidden")
-            .startsWith("YouTube refused"))
+            .startsWith("The site refused"))
         // A blocked web page is still a network problem, not a refused download.
         assertTrue(friendly("ERROR: [generic] Unable to download webpage: HTTP Error 403").startsWith("Network"))
         assertTrue(friendly("ERROR: Postprocessing: WARNING: unable to obtain file audio codec with ffprobe")

@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 
@@ -20,11 +21,13 @@ import java.net.URLEncoder
  *
  * It fills in two steps. YouTube's oEmbed answer gives the title and channel in well under a second,
  * and the thumbnail comes straight from YouTube's image server. yt-dlp then adds the length, upload
- * date, and description, which takes a few seconds on a phone. Download works at every step.
+ * date, and description, which takes a few seconds on a phone. Download works at every step. For another
+ * [site], everything comes from yt-dlp.
  */
 data class LinkPreview(
-    /** The canonical watch link, the same one that downloads. */
+    /** The link that downloads. For YouTube, it is the canonical watch link. */
     val url: String,
+    /** See [LinkParser.itemId]. */
     val videoId: String,
     val title: String? = null,
     val channel: String? = null,
@@ -40,7 +43,12 @@ data class LinkPreview(
     val errorDetail: String? = null,
     /** Kinds of this video already in the save folders, so the screen can say so. */
     val savedKinds: Set<MediaKind> = emptySet(),
-)
+    /** The name of a site other than YouTube. */
+    val site: String? = null,
+) {
+    /** Whether Download can still work after [error]. For these problems it would only find the same again. */
+    val worthTrying: Boolean get() = error !in setOf(Problem.NO_VIDEO_ON_PAGE, Problem.SEVERAL_VIDEOS, Problem.LIVE)
+}
 
 /** The parts of a preview that one source knows. Null fields are unknown. */
 internal data class PreviewDetails(
@@ -50,6 +58,10 @@ internal data class PreviewDetails(
     val durationSeconds: Long? = null,
     val uploadDate: String? = null,
     val description: String? = null,
+    /** The ending of the file that would be downloaded. Only for other sites than YouTube. */
+    val extension: String? = null,
+    /** Why there is nothing to download. Only for other sites than YouTube. */
+    val problem: Problem? = null,
 )
 
 /** Pure helpers for [LinkPreview], kept free of Android classes so JVM tests can run them. */
@@ -90,6 +102,35 @@ internal object LinkPreviews {
         )
     }
 
+    /**
+     * Reads yt-dlp's details of a link to another site, either of one video or of a list with up to two. A list of one
+     * is taken as that video. All of it comes from a page that can hold anything, so texts are cut to a sensible length
+     * and only a picture that [isPicture] accepts is kept.
+     */
+    fun fromSite(json: String, base: String? = null): PreviewDetails {
+        val root = JSONObject(json)
+        val entries = root.optJSONArray("entries")?.let { list -> List(list.length()) { list.optJSONObject(it) }.filterNotNull() }
+        val video = if (entries == null) root else entries.singleOrNull()
+            ?: return PreviewDetails(title = root.text("title")?.take(MAX_TITLE),
+                problem = if (entries.isEmpty()) Problem.NO_VIDEO_ON_PAGE else Problem.SEVERAL_VIDEOS)
+        val found = fromYtDlp(video.toString())
+        val extension = video.text("ext")
+        return found.copy(title = found.title?.take(MAX_TITLE), channel = found.channel?.take(MAX_TITLE),
+            description = found.description?.take(MAX_DESCRIPTION),
+            thumbnailUrl = found.thumbnailUrl?.takeIf { isPicture(it, base) }, extension = extension,
+            problem = when {
+                video.optBoolean("is_live") || video.text("live_status") == "is_live" -> Problem.LIVE
+                else -> extension?.let { OutputFiles.problemWith(it, MediaKind.AUDIO) }
+            })
+    }
+
+    private const val MAX_TITLE = 300
+    private const val MAX_DESCRIPTION = 5_000
+
+    /** Whether the app may load a picture from an address that a site gave: only over HTTPS. Tests use [base]. */
+    fun isPicture(address: String, base: String? = null) =
+        address.startsWith("https://", ignoreCase = true) || base != null && address.startsWith(base)
+
     /** `20260131` as `2026-01-31`. Anything else is not a date yt-dlp writes, so it is dropped. */
     fun uploadDate(raw: String): String? =
         Regex("""(\d{4})(\d{2})(\d{2})""").matchEntire(raw.trim())?.destructured?.let { (y, m, d) -> "$y-$m-$d" }
@@ -125,6 +166,9 @@ internal object LinkPreviews {
  */
 internal object RemoteThumbnails {
     private const val MAX_BYTES = 2 * 1024 * 1024
+    /** For the whole picture, because a server could otherwise send it a byte at a time without end. */
+    private const val MAX_MS = 30_000L
+    private const val COVER_PX = 720
     private val images = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -150,9 +194,25 @@ internal object RemoteThumbnails {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
+    /**
+     * The picture in [bytes] as a new JPEG, or null when it isn't one. FFmpeg would guess the format of a site's file from
+     * its content, and some formats make it open other files.
+     */
+    fun asCover(bytes: ByteArray): ByteArray? = decode(bytes, COVER_PX)?.let { image ->
+        ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+
     /** The bytes at [url], up to 2 MB, or null for any other answer. */
-    fun fetch(url: String, connectMs: Int = 10_000, readMs: Int = 15_000): ByteArray? {
-        val connection = URL(url).openConnection() as HttpURLConnection
+    @Throws(IOException::class)
+    fun fetch(url: String, connectMs: Int = 10_000, readMs: Int = 15_000): ByteArray? = try {
+        load(url, connectMs, readMs)
+    } catch (e: RuntimeException) {
+        // Android's own code throws several of these for an address that a site got wrong.
+        throw IOException("Not a usable address: ${e.javaClass.simpleName}")
+    }
+
+    private fun load(url: String, connectMs: Int, readMs: Int): ByteArray? {
+        val connection = URL(url).openConnection() as? HttpURLConnection ?: return null
         try {
             connection.connectTimeout = connectMs
             connection.readTimeout = readMs
@@ -160,7 +220,7 @@ internal object RemoteThumbnails {
             if (connection.responseCode !in 200..299) return null
             if (connection.contentLengthLong > MAX_BYTES) return null
             return connection.inputStream.use { input ->
-                val bytes = input.readUpTo(MAX_BYTES + 1)
+                val bytes = input.readUpTo(MAX_BYTES + 1, MAX_MS)
                 bytes.takeIf { it.size <= MAX_BYTES }
             }
         } finally {
@@ -169,13 +229,16 @@ internal object RemoteThumbnails {
     }
 }
 
-/** Reads until the end, but never more than [limit] bytes. */
-internal fun InputStream.readUpTo(limit: Int): ByteArray {
+/** Reads until the end, but never more than [limit] bytes, and gives up after [maxMs]. */
+@Throws(IOException::class)
+internal fun InputStream.readUpTo(limit: Int, maxMs: Long = Long.MAX_VALUE): ByteArray {
+    val started = System.nanoTime()
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(16 * 1024)
     while (out.size() < limit) {
         val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
         if (read < 0) break
+        if ((System.nanoTime() - started) / 1_000_000 > maxMs) throw SocketTimeoutException("The answer took too long")
         out.write(buffer, 0, read)
     }
     return out.toByteArray()

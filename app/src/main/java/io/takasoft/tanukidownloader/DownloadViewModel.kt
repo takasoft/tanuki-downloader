@@ -141,6 +141,8 @@ data class DownloadItem(
      * is being made from. It is not saved.
      */
     val coverFile: Uri? = null,
+    /** Where another site has the video's picture. It is not saved, because such addresses can be private. */
+    val pictureUrl: String? = null,
     /** Wi-Fi started this download, so it only goes on while there is Wi-Fi. */
     val onWifi: Boolean = false,
     /** The indexes of a playlist's videos that are done, so an item that went back to waiting skips them. */
@@ -163,10 +165,9 @@ data class DownloadItem(
         if (itemCount > 1) savedCount + skippedCount > 0 else saved != null && !fileMissing
     /** The file whose own picture stands for this entry, if it is still on the phone. */
     val thumbnailFile: Uri? get() = if (itemCount > 1) coverFile else saved?.uri?.takeUnless { fileMissing } ?: coverFile
-    /** The video whose YouTube picture is used without a file: a playlist's first one. */
-    val thumbnailVideoId: String? get() = runCatching {
-        LinkParser.videoId(request?.let { it.sources + it.named }?.firstOrNull()?.url ?: url)
-    }.getOrNull()
+    /** What is shown without a file: the ID of a YouTube video, for a playlist its first one, or [pictureUrl]. */
+    val webPicture: String? get() =
+        LinkParser.videoId(request?.let { it.sources + it.named }?.firstOrNull()?.url ?: url) ?: pictureUrl
 }
 
 /**
@@ -194,12 +195,12 @@ enum class Note {
 }
 
 /** How a single download goes. [bytes] is the whole size, if known, and [estimated] when yt-dlp only guesses it. */
-data class Transfer(val bytes: Long?, val estimated: Boolean, val secondsLeft: Long) {
+data class Transfer(val bytes: Long?, val estimated: Boolean, val secondsLeft: Long, /** Only without a known size. */ val received: Long? = null) {
     companion object {
         /** From a progress [line] of yt-dlp. */
         fun of(line: String, secondsLeft: Long): Transfer {
             val size = EntryDetails.totalSize(line)
-            return Transfer(size?.first, size?.second == true, secondsLeft)
+            return Transfer(size?.first, size?.second == true, secondsLeft, EntryDetails.receivedSize(line))
         }
     }
 }
@@ -325,7 +326,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
     private fun singleVideoId(text: String): String? {
         if (DownloadBatch.isBatch(text)) return null
         val link = LinkParser.parse(text) as? LinkResult.Valid ?: return null
-        return if (link.isPlaylist) null else LinkParser.videoId(link.url)
+        return if (link.isPlaylist) null else LinkParser.itemId(link.url)
     }
 
     /**
@@ -544,13 +545,14 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     /** Shows [url]'s preview. Opening the one that is already showing, for example by sharing it again, does nothing. */
     private fun openPreview(url: String) {
-        val id = LinkParser.videoId(url) ?: return
+        val id = LinkParser.itemId(url) ?: return
+        val site = LinkParser.site(url)
         if (_state.value.preview?.videoId == id) return
         linkPreviewJob?.cancel()
         val base = TestHooks.previewBase
         _state.update {
             it.copy(error = null, errorDetail = null, notice = null,
-                preview = LinkPreview(url, id, thumbnailUrl = LinkPreviews.thumbnailUrl(id, base)))
+                preview = LinkPreview(url, id, thumbnailUrl = if (site == null) LinkPreviews.thumbnailUrl(id, base) else null, site = site))
         }
         linkPreviewJob = viewModelScope.launch {
             launch {
@@ -559,28 +561,24 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
                 }
                 updatePreview(id) { it.copy(savedKinds = saved) }
             }
-            launch {
+            if (site == null) launch {
                 // The quick first look. Without an answer, yt-dlp still fills everything in.
                 fetchOembed(url, base)?.let { details -> updatePreview(id) { LinkPreviews.merge(it, details, preferNew = false) } }
             }
             try {
                 val target = TestHooks.videoSource?.invoke(url) ?: url
-                val request = YoutubeDLRequest(target).apply {
-                    addOption("--dump-single-json")
-                    addOption("--skip-download")
-                    addOption("--no-playlist")
-                }
+                val request = YoutubeDLRequest(target).addCommands(YtDlpOptions.details(otherSite = site != null))
                 val json = YtDlpRuntime.use(getApplication(), "preview") { it.execute(request).out }
-                val details = withContext(Dispatchers.Default) { LinkPreviews.fromYtDlp(json) }
-                updatePreview(id) { LinkPreviews.merge(it, details, preferNew = true).copy(loadingDetails = false) }
+                val details = withContext(Dispatchers.Default) { if (site == null) LinkPreviews.fromYtDlp(json) else LinkPreviews.fromSite(json, base) }
+                updatePreview(id) { LinkPreviews.merge(it, details, preferNew = true).copy(loadingDetails = false, error = details.problem) }
             } catch (e: YoutubeDLException) {
                 coroutineContext.ensureActive()
-                Log.w(TAG, "could not load video details", e)
-                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, Problem.UNKNOWN_PREVIEW)
+                Log.w(TAG, "could not load video details: ${e.forLog()}")
+                val failure = ErrorMessages.describe(e.message, FailedStep.INFO, Problem.UNKNOWN_PREVIEW, link = url)
                 previewFailed(id, failure.problem, failure.detail)
             } catch (e: JSONException) {
                 coroutineContext.ensureActive()
-                Log.w(TAG, "could not read video details", e)
+                Log.w(TAG, "could not read video details: ${e.forLog()}")
                 previewFailed(id, Problem.DETAILS_UNREADABLE,
                     ErrorMessages.detail(e.message, errorType = e.javaClass.simpleName))
             }
@@ -642,7 +640,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             error != null -> _state.update { it.copy(error = error) }
             else -> enqueue(url, listOf(DownloadSource(url, title, current.artist.trim().ifEmpty { null },
                 current.album.trim().ifEmpty { null })), options(current),
-                PreviewDetails(preview?.title, preview?.channel, durationSeconds = preview?.durationSeconds), wait)
+                PreviewDetails(preview?.title, preview?.channel, preview?.thumbnailUrl?.takeIf { preview.site != null },
+                    preview?.durationSeconds), wait)
         }
     }
 
@@ -676,9 +675,9 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     /** The single-video item for [url]'s video that is waiting or downloading in the current format, if any. */
     private fun queuedItem(current: UiState, url: String): DownloadItem? {
-        val id = LinkParser.videoId(url) ?: return null
+        val id = LinkParser.itemId(url) ?: return null
         return current.downloads.lastOrNull {
-            !it.finished && it.kind == current.kind && it.itemCount == 1 && LinkParser.videoId(it.url) == id
+            !it.finished && it.kind == current.kind && it.itemCount == 1 && LinkParser.itemId(it.url) == id
         }
     }
 
@@ -782,11 +781,11 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         val current = _state.value
         val video = current.downloads.firstOrNull { it.id == id }?.takeIf { it.canConvert } ?: return
         val request = video.request ?: return
-        val videoId = LinkParser.videoId(video.url).takeIf { video.itemCount == 1 }
+        val videoId = LinkParser.itemId(video.url).takeIf { video.itemCount == 1 }
         val running = current.downloads.lastOrNull {
             // A waiting download doesn't stop a conversion, which needs no network.
             !it.finished && it.phase != Phase.Waiting && it.kind == MediaKind.AUDIO && it.itemCount == video.itemCount &&
-                if (videoId != null) LinkParser.videoId(it.url) == videoId
+                if (videoId != null) LinkParser.itemId(it.url) == videoId
                 else it.source == LinkSource.CONVERTED && it.url == video.url
         }
         if (running != null) {
@@ -806,7 +805,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     private fun startBatch(current: UiState, wait: Boolean = false) {
         val queued = current.downloads.filter { !it.finished && it.kind == current.kind && it.itemCount == 1 }
-        fun videos(items: List<DownloadItem>) = items.mapNotNull { LinkParser.videoId(it.url) }.toSet()
+        fun videos(items: List<DownloadItem>) = items.mapNotNull { LinkParser.itemId(it.url) }.toSet()
         val plan = DownloadBatch.plan(current.url, videos(queued),
             if (wait) emptySet() else videos(queued.filter { it.phase == Phase.Waiting }))
         if (plan.urls.isEmpty() && plan.started.isEmpty()) {
@@ -815,7 +814,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         }
         val options = options(current)
         // The custom title applies to one video only, so a batch keeps each video's own title.
-        queued.filter { it.phase == Phase.Waiting && LinkParser.videoId(it.url) in plan.started }.forEach { queue.start(it.id) }
+        queued.filter { it.phase == Phase.Waiting && LinkParser.itemId(it.url) in plan.started }.forEach { queue.start(it.id) }
         plan.urls.forEach { url -> queue.add(url, listOf(DownloadSource(url, null)), options, current.linkSource, wait = wait) }
         _state.update {
             it.copy(url = "", linkSource = LinkSource.PASTED, error = null, notice = plan.result(wait), title = "", artist = "", album = "", playlist = null, overwrite = false)

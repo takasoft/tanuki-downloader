@@ -1,25 +1,26 @@
 package io.takasoft.tanukidownloader
 
 import java.net.URI
+import java.security.MessageDigest
 import java.text.Normalizer
 
-/** Result of turning pasted or shared text into a YouTube video or playlist link. */
+/** Result of turning pasted or shared text into a link to download. Only YouTube has playlist links. */
 sealed interface LinkResult {
     data class Valid(val url: String, val isPlaylist: Boolean = false) : LinkResult
     data class Invalid(val reason: Problem) : LinkResult
 }
 
 /**
- * Finds the first link in free text and accepts it only if it points at a YouTube or YouTube Music
- * video or explicit playlist. Share sheets often send "Title https://youtu.be/..." so the link can
- * appear anywhere in the text.
+ * Finds the first link in free text. Share sheets often send "Title https://youtu.be/..." so the link can
+ * appear anywhere in the text. A YouTube or YouTube Music link has to point at a video or an explicit
+ * playlist. Any other http or https link is accepted as it is, because only yt-dlp knows which sites work.
  *
  * Text is [clean]ed first, because copied text can carry characters that look like nothing or like
  * ASCII: zero-width spaces, a byte order mark, non-breaking spaces, or full-width letters from a
- * Japanese keyboard. Links that are written without `https://`, such as `music.youtube.com/watch?v=…`,
- * are accepted too.
+ * Japanese keyboard. YouTube links that are written without `https://`, such as `music.youtube.com/watch?v=…`,
+ * are accepted too. For other sites that would take ordinary words for links.
  *
- * A single video always becomes `https://www.youtube.com/watch?v=<id>`, whatever form it was shared
+ * A single YouTube video always becomes `https://www.youtube.com/watch?v=<id>`, whatever form it was shared
  * in, so share tracking such as `si=` is dropped and every download takes the same yt-dlp path.
  * A watch link that also carries a `list=` parameter still downloads just that video. Playlist links
  * keep their original form, because Mix and YouTube Music list handling depends on it.
@@ -38,6 +39,11 @@ object LinkParser {
     private val youtubeHosts = setOf(
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be",
     )
+    /** YouTube's other pages, such as its sign-in and embedded ones. None of them is another site. */
+    private val youtubePages = Regex("""(?:.*\.)?(?:youtube\.com|youtube-nocookie\.com|youtu\.be)""")
+    private val hostAndPort = Regex("""([a-z0-9._-]*[a-z0-9_-]|\[[0-9a-f:.]+])\.?(?::\d*)?""")
+    /** Parts of a link that only say where a visitor came from. */
+    private val tracking = Regex("(?:utm_[a-z]+|fbclid|gclid|igshid)(?:=.*)?", RegexOption.IGNORE_CASE)
 
     /**
      * Pasted text as the parser sees it. NFKC turns full-width and other compatibility forms into
@@ -50,8 +56,14 @@ object LinkParser {
 
     /** Every link in the text, in order, with `https://` added when missing and trailing sentence punctuation removed. */
     fun links(text: String?): List<String> =
-        text?.let { urlPattern.findAll(clean(it)).map { match -> withScheme(match.value.trimEnd('.', ',', ')', ']')) }.toList() }
+        text?.let { urlPattern.findAll(clean(it)).map { match -> withScheme(withoutPunctuation(match.value)) }.toList() }
             .orEmpty()
+
+    /** Addresses such as `…/Name_(2019)` end with a parenthesis of their own, which stays. */
+    private fun withoutPunctuation(link: String): String {
+        val end = link.trimEnd('.', ',', ')', ']')
+        return if (link.startsWith("$end)") && end.count { it == '(' } > end.count { it == ')' }) "$end)" else end
+    }
 
     private fun withScheme(link: String) = if (schemePattern.containsMatchIn(link)) link else "https://$link"
 
@@ -62,15 +74,10 @@ object LinkParser {
         if (text.isNullOrBlank() || clean(text).isBlank()) return LinkResult.Invalid(Problem.NO_TEXT)
         val raw = links(text).firstOrNull()
             ?: return LinkResult.Invalid(Problem.NO_LINK)
-        val uri = try {
-            URI(raw)
-        } catch (e: Exception) {
-            return LinkResult.Invalid(Problem.BAD_LINK)
-        }
-        val host = uri.host?.lowercase() ?: return LinkResult.Invalid(Problem.NO_HOST)
-        if (host !in youtubeHosts) {
-            return LinkResult.Invalid(Problem.NOT_YOUTUBE)
-        }
+        val uri = uri(raw)
+        val host = uri?.host?.lowercase()
+        // Other sites' addresses can have characters that Java's strict check refuses.
+        if (uri == null || host == null || host !in youtubeHosts) return otherSite(raw)
         val path = uri.path.orEmpty()
         val query = parseQuery(uri.rawQuery)
         if (host != "youtu.be" && path.trimEnd('/') == "/playlist") {
@@ -88,11 +95,60 @@ object LinkParser {
         return LinkResult.Valid(videoUrl(id))
     }
 
+    /** The ID of a YouTube video, or null for every other link. */
     internal fun videoId(url: String): String? {
-        val uri = URI(url)
+        val uri = uri(url) ?: return null
         val host = uri.host?.lowercase()?.takeIf { it in youtubeHosts } ?: return null
         return videoId(host, uri.path.orEmpty(), parseQuery(uri.rawQuery))
     }
+
+    /**
+     * What a link's video is known by in the queue and in the names of its files. A YouTube video has its ID. For
+     * another site it is the site's name and a checksum of the link, such as `videos.example 1f3a9c2b10`, because the
+     * site's own IDs are only known after asking it and can be the same as another site's. The space keeps it apart
+     * from every YouTube ID. Null for a playlist.
+     */
+    internal fun itemId(url: String): String? = videoId(url) ?: site(url)?.let { "$it ${checksum(samePage(url))}" }
+
+    /** The short name of another site, for example `videos.example`, or null for a YouTube link. */
+    internal fun site(url: String): String? {
+        if (otherSite(url) !is LinkResult.Valid) return null
+        val host = hostAndPort.matchEntire(authority(url).lowercase())!!.groupValues[1]
+        // It goes into file names, which have a limit.
+        return host.removePrefix("www.").replace(Regex("[^a-z0-9.-]"), "-").takeLast(40).trim('.', '-').ifEmpty { "site" }
+    }
+
+    private fun otherSite(link: String): LinkResult {
+        val authority = authority(link)
+        // A name and password in front of the site's name would sign in there.
+        if ('@' in authority) return LinkResult.Invalid(Problem.LINK_WITH_LOGIN)
+        val host = hostAndPort.matchEntire(authority.lowercase())?.groupValues?.get(1)
+        return when {
+            host == null -> LinkResult.Invalid(Problem.NO_HOST)
+            host in youtubeHosts && uri(link) == null -> LinkResult.Invalid(Problem.BAD_LINK)
+            youtubePages.matches(host) -> LinkResult.Invalid(Problem.NO_VIDEO)
+            else -> LinkResult.Valid(link.substringBefore("://").lowercase() + "://" + authority.lowercase() +
+                link.substringAfter("://").drop(authority.length))
+        }
+    }
+
+    private fun uri(link: String): URI? = runCatching { URI(link) }.getOrNull()
+
+    /** The part with the site's name, between `://` and the path. */
+    private fun authority(link: String) = link.substringAfter("://").takeWhile { it !in "/?#" }
+
+    /** [link] without the parts that differ between links to the same page. It is only compared, never opened. */
+    private fun samePage(link: String): String {
+        val authority = authority(link)
+        val page = link.substringAfter("://").drop(authority.length)
+        val place = page.substringAfter('#', "").takeUnless { it.startsWith("t=") || it.startsWith(":~:") }.orEmpty()
+        val query = page.substringBefore('#').substringAfter('?', "").split('&').filterNot { it.isEmpty() || tracking.matches(it) }
+        return authority.lowercase().removePrefix("www.").removeSuffix(":80").removeSuffix(":443") +
+            page.substringBefore('#').substringBefore('?').trimEnd('/') + "?" + query.joinToString("&") + "#" + place
+    }
+
+    private fun checksum(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+        .joinToString("") { "%02x".format(it) }.take(10)
 
     private fun videoId(host: String, path: String, query: Map<String, String>): String? {
         val candidate = when {

@@ -146,5 +146,5 @@ internal object ConvertCommands {
     }
 
     /** `Title [id].m4a` for `Title [id].mp4`, without the ` (1)` that Android may have added. */
-    fun songName(videoName: String): String = videoName.substringBeforeLast('.').replace(Regex("""(\[[A-Za-z0-9_-]+]) \(\d+\)$"""), "$1") + ".m4a"
+    fun songName(videoName: String): String = videoName.substringBeforeLast('.').replace(Regex("""(\[(?:${OutputFiles.ITEM_ID})]) \(\d+\)$"""), "$1") + ".m4a"
 }

@@ -177,14 +177,14 @@ class DownloadJourneyTest : Journey() {
             closeSettings()
 
             val links = ids.map { "https://youtu.be/$it" } + "https://youtu.be/${ids[0]}" +
-                "https://www.youtube.com/playlist?list=PLgate$tag" + "https://vimeo.com/12345"
+                "https://www.youtube.com/playlist?list=PLgate$tag" + "https://me:word@videos.example/12345"
             // Like one pasted link, several are handled right away. There is no button to press.
             ui.pasteLink(links.joinToString("\n"))
             val notice = ui.findText(Regex("^Queued 4 downloads in order")).text.toString()
             assertTrue(notice, "Skipped 3:" in notice)
             assertTrue(notice, "watch?v=${ids[0]}: Duplicate of an earlier link." in notice)
             assertTrue(notice, "PLgate$tag: Playlists are not queued in a batch." in notice)
-            assertTrue(notice, "https://vimeo.com/12345: Only YouTube links are supported." in notice)
+            assertTrue(notice, "videos.example/12345: That link has a user name or password in it." in notice)
 
             // The first two stay open until they are released, so a third would have to start beside them.
             ui.waitFor("two downloads to run", timeoutMs = 90_000) { Unit.takeIf { mediaAsked(ids).size == 2 } }

@@ -351,7 +351,8 @@ class MainActivity : ComponentActivity() {
             }
             YouTubeSearch.ACTION_USE_LINK -> {
                 val page = intent.data?.takeIf { it.scheme == "https" || it.scheme == "http" }
-                when (val link = LinkParser.parse(page?.toString())) {
+                // The search is YouTube's, so any other page there, such as its cookie notice, isn't a pick.
+                when (val link = page?.toString().takeIf { it != null && LinkParser.site(it) == null }.let(LinkParser::parse)) {
                     is LinkResult.Valid -> {
                         // Picked inside the app's own search, so it follows the search-links setting.
                         vm.useLink(link.url)
@@ -530,7 +531,7 @@ internal fun DownloaderScreen(
                 state.preview?.let { preview ->
                     val queued = state.downloads.any {
                         !it.finished && it.kind == state.kind && it.itemCount == 1 &&
-                            LinkParser.videoId(it.url) == preview.videoId
+                            LinkParser.itemId(it.url) == preview.videoId
                     }
                     LinkPreviewCard(preview, state.kind, queued) { problem, detail ->
                         errorReport(english.text(problem), detail, preview.url, reportFormat(state.kind, state.videoQuality),

@@ -63,10 +63,11 @@ internal fun LinkPreviewCard(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, stringResource(R.string.video_thumbnail)) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(preview.title ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
+                    // Another site has no quick first look, so a page that can't be read never gets a title.
+                    Text(preview.title ?: preview.site?.takeUnless { preview.loadingDetails } ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("previewTitle"))
-                    preview.channel?.let {
+                    (preview.channel ?: preview.site?.takeIf { preview.title != null })?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val facts = listOfNotNull(
@@ -99,7 +100,9 @@ internal fun LinkPreviewCard(
                 Column(Modifier.testTag("previewError")) {
                     ErrorText(error, preview.errorDetail, MaterialTheme.colorScheme.error,
                         report = report?.let { { it(error, preview.errorDetail) } })
-                    Text(stringResource(R.string.try_download_anyway), style = MaterialTheme.typography.bodySmall)
+                    if (preview.worthTrying) {
+                        Text(stringResource(R.string.try_download_anyway), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

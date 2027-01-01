@@ -123,7 +123,7 @@ internal object DownloadHistory {
         a.size == b.size && a.indices.all { a[it] === b[it] || persisted(a[it]) == persisted(b[it]) }
 
     private fun persisted(item: DownloadItem) =
-        item.copy(progress = -1f, coverFile = null, transfer = null, running = 0, note = item.note.takeIf { item.phase !in ACTIVE })
+        item.copy(progress = -1f, coverFile = null, pictureUrl = null, transfer = null, running = 0, note = item.note.takeIf { item.phase !in ACTIVE })
 
     private fun DownloadRecord.toJson(): JSONObject = JSONObject()
         .put("id", id)

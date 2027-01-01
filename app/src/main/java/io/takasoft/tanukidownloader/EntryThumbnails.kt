@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Small pictures for the download queue and the playlist page. A saved file's own cover art or video frame comes first and
- * needs no network. Without one, it is the same YouTube image that a link preview shows. Only entries
+ * needs no network. Without one, it is the same image that a link preview shows. Only entries
  * on screen ask for one, a few load at a time, and the cache keeps about a hundred.
  */
 internal object EntryThumbnails {
@@ -35,20 +35,21 @@ internal object EntryThumbnails {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val web = Dispatchers.IO.limitedParallelism(3)
 
-    fun cached(file: Uri?, videoId: String?): Bitmap? =
-        file?.let { images.get(it.toString()) } ?: videoId?.let { images.get(it) }
+    /** [picture] is a YouTube video's ID or the address of another site's picture. */
+    fun cached(file: Uri?, picture: String?): Bitmap? =
+        file?.let { images.get(it.toString()) } ?: picture?.let { images.get(it) }
 
-    /** The picture for [file] or else [videoId], about [width] by [height] pixels, or null when there is none. */
-    suspend fun load(context: Context, file: Uri?, videoId: String?, width: Int, height: Int): Bitmap? {
+    /** The picture for [file] or else [picture], about [width] by [height] pixels, or null when there is none. */
+    suspend fun load(context: Context, file: Uri?, picture: String?, width: Int, height: Int): Bitmap? {
         val own = file?.let {
             withContext(files) {
                 find(it.toString(), width) { context.contentResolver.loadThumbnail(it, Size(width, height), null) }
             }
         }
-        if (own != null || videoId == null) return own
+        if (own != null || picture == null) return own
         return withContext(web) {
-            find(videoId, width) {
-                val url = LinkPreviews.thumbnailUrl(videoId, TestHooks.previewBase)
+            find(picture, width) {
+                val url = if ("://" in picture) picture else LinkPreviews.thumbnailUrl(picture, TestHooks.previewBase)
                 RemoteThumbnails.cached(url) ?: RemoteThumbnails.fetch(url)?.let { RemoteThumbnails.decode(it, width) }
             }
         }
@@ -64,7 +65,7 @@ internal object EntryThumbnails {
             throw e
         } catch (e: Exception) {
             // Android and image servers fail in many ways here, and a missing picture never matters enough to stop anything.
-            Log.i(TAG, "no thumbnail for $key: ${e.message}")
+            Log.i(TAG, ErrorMessages.redact("no thumbnail for $key: ${e.message}"))
             null
         }
         if (image == null) misses.put(key, now) else images.put(key, image)

@@ -112,10 +112,9 @@ class LogicTest {
     }
 
     @Test fun aLinkIsNeverRejectedForMissingHttps() {
-        assertEquals("Paste a YouTube link first.", invalid(""))
-        assertEquals("Paste a YouTube link first.", invalid("\u200B \uFEFF"))
+        assertEquals("Paste a link first.", invalid(""))
+        assertEquals("Paste a link first.", invalid("\u200B \uFEFF"))
         assertTrue(invalid("just words").startsWith("There's no link"))
-        assertTrue(invalid("https://vimeo.com/1").startsWith("Only YouTube"))
     }
 
     @Test fun acceptsSharedPlaylistLinksFromYoutubeAndYoutubeMusic() {
@@ -125,9 +124,8 @@ class LogicTest {
         }
     }
 
-    @Test fun rejectsMalformedPlaylistLinksOtherSitesAndJunk() {
+    @Test fun rejectsMalformedPlaylistLinksAndJunk() {
         assertTrue(invalid("https://www.youtube.com/playlist?list=").contains("missing its playlist ID"))
-        assertTrue(invalid("https://vimeo.com/123").startsWith("Only YouTube"))
         assertTrue(invalid("https://www.youtube.com/@channel").contains("video or playlist"))
         assertTrue(invalid("just words").startsWith("There's no link"))
         assertTrue(invalid(null).startsWith("Paste"))
@@ -316,7 +314,7 @@ class LogicTest {
         val typed = link.indices.map { link.substring(0, it + 1) }
         assertTrue(typed.zipWithNext().none { (before, after) -> LinkInput.pastedLink(before, after) })
         assertTrue(!LinkInput.pastedLink("", "lofi hip hop"))
-        assertTrue("other sites don't start", !LinkInput.pastedLink("", "https://vimeo.com/123"))
+        assertTrue("another site", LinkInput.pastedLink("", "https://videos.example/123"))
         assertTrue("deleting text doesn't start", !LinkInput.pastedLink("$link x", link))
         assertEquals(LinkInput.Action.SEARCH, LinkInput.action("lofi hip hop"))
         assertEquals(LinkInput.Action.DOWNLOAD, LinkInput.action(link))
@@ -373,7 +371,7 @@ class LogicTest {
         val text = """
             Mix for tonight:
             https://youtu.be/aaaaaaaaaaa?si=x,
-            https://vimeo.com/123
+            https://user:word@videos.example/123
             https://www.youtube.com/playlist?list=PL1
             https://www.youtube.com/@channel
             https://music.youtube.com/watch?v=bbbbbbbbbbb&list=PL2
@@ -388,7 +386,7 @@ class LogicTest {
         ), plan.urls)
         val notices = plan.skipped.map { "${it.link}: ${english.text(it.reason)}" }
         assertEquals(5, notices.size)
-        assertTrue(notices[0].startsWith("https://vimeo.com/123: Only YouTube"))
+        assertTrue(notices[0].endsWith("This app doesn't sign in."))
         assertTrue(notices[1].contains("Paste the playlist on its own"))
         assertTrue(notices[2].contains("video or playlist"))
         assertTrue(notices[3].contains("Duplicate"))
@@ -400,7 +398,7 @@ class LogicTest {
         assertTrue(!DownloadBatch.isBatch("Great song https://youtu.be/abc"))
         assertTrue(!DownloadBatch.isBatch("https://www.youtube.com/playlist?list=PL1"))
         assertTrue(!DownloadBatch.isBatch(null))
-        val rejected = DownloadBatch.plan("https://vimeo.com/1 https://example.com/2")
+        val rejected = DownloadBatch.plan("https://www.youtube.com/@one https://consent.youtube.com/2")
         assertTrue(rejected.urls.isEmpty())
         assertTrue(english.text(rejected.result()).startsWith("Nothing was queued. Skipped 2:"))
         // Downloading a link whose video only waits starts that entry. Adding it again is a duplicate.

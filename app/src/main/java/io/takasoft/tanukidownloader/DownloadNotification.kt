@@ -31,7 +31,14 @@ internal class DownloadNotification(private val context: Context) {
         val percent = if (run.isEmpty()) 0
             else ((done * 100 + active.sumOf { it.progress.coerceIn(0f, 100f).toDouble() }) / run.size).toInt()
         val single = active.singleOrNull()?.takeIf { run.size == 1 }
-        val text = if (run.size > 1) context.getString(R.string.downloads_done, done, run.size) else AppWords(context).percent(percent.toFloat())
+        val words = AppWords(context)
+        val received = single?.transfer?.received
+        val text = when {
+            run.size > 1 -> context.getString(R.string.downloads_done, done, run.size)
+            // Nobody watches a download in the background, so one that may never end has to show here how it grows.
+            received != null -> words.text(R.string.status_downloading_so_far, words.size(received))
+            else -> words.percent(percent.toFloat())
+        }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setAction(MainActivity.SHOW_QUEUE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val cancel = PendingIntent.getService(context, 0, Intent(context, WifiStartService::class.java)

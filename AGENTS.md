@@ -20,6 +20,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 
 - `Downloads.kt`: the queue and each download from start to save. There is one for the whole app, shared by the
   screen and the background work. `DownloadViewModel.kt`: the link box, previews, playlists, and settings.
+- `LinkParser.kt`: which links the app takes, and `itemId`, by which the queue and saved files know a video. Links to other
+  sites than YouTube go to yt-dlp as they are, with the extra options in `YtDlpOptions.kt`. `LinkPreview.kt` reads their details.
 - `WifiStart.kt`: starts waiting downloads on Wi-Fi. Its comments say which Android job does what and which limits
   apply. `DownloadNotification.kt` shows their progress.
 - `SettingsPage.kt` draws every setting. Folder edits stay on the page until Save.
@@ -47,7 +49,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `TestHooks.kt`: switches the device tests use to point the app at the fixture server.
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
-  drives the UI. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
+  drives the UI. `OtherSitesJourneyTest.kt` has the other sites. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
   other app that Play and Share are tested with. `FakeReleases.kt` has made-up releases for the update tests.
 
 ## Rules
@@ -56,6 +58,11 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   change it. Never write the playlist name into album or the position into track.
 - Playlist titles and other page text are untrusted. Pass them to FFmpeg as separate
   arguments, never inside yt-dlp templates or regular expressions.
+- There is no list of supported sites. yt-dlp decides. Only http and https links are taken, and other sites give one finished
+  video per link. Two sites can have the same ID, so compare `LinkParser.itemId` and never a site's own ID.
+- Links to other sites can be private. Keep them out of saved files, error details, reports, and logs (`ErrorMessages.redact`,
+  `Throwable.forLog`). Messages must not name YouTube when another site can cause them.
+- No automated test may contact a real site. Use the fixture server, or `videos.example`, which `redirectVideos` sends there.
 - A failed cover art fetch or tag rewrite must never fail the download or lose the original.
 - No player, library, or audio analysis code. No accounts, cookies, analytics, or proprietary
   dependencies. Dependencies only from Google Maven and Maven Central.
