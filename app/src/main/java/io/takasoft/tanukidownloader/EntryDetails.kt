@@ -44,10 +44,10 @@ internal object EntryDetails {
 
     /**
      * What the entry is doing or how it ended, or null when there is nothing to add to a saved file. [startOnWifi] tells
-     * whether waiting entries start with Wi-Fi.
+     * whether waiting entries start on Wi-Fi, and [connection] why they don't yet.
      */
-    fun status(item: DownloadItem, words: Words, startOnWifi: Boolean = true): String? = when (item.phase) {
-        Phase.Waiting -> waiting(item, words, startOnWifi)
+    fun status(item: DownloadItem, words: Words, startOnWifi: Boolean = true, connection: Connection = Connection()): String? = when (item.phase) {
+        Phase.Waiting -> waiting(item, words, startOnWifi, connection)
         Phase.Queued -> words.text(R.string.status_queued)
         Phase.Preparing -> words.text(R.string.status_starting)
         Phase.Downloading -> if (item.itemCount > 1) playlistProgress(item, words) else downloading(item, words)
@@ -77,11 +77,12 @@ internal object EntryDetails {
     }
 
     /** What a waiting item waits for, and how much of a playlist is already done. */
-    private fun waiting(item: DownloadItem, words: Words, startOnWifi: Boolean): String {
+    private fun waiting(item: DownloadItem, words: Words, startOnWifi: Boolean, connection: Connection): String {
         val reason = words.text(when {
-            !startOnWifi -> R.string.waiting_for_start
-            // Added on Wi-Fi, so that connection doesn't start it.
-            item.heldOn != null -> R.string.waiting_for_next_wifi
+            // On Wi-Fi that is fine, it only waits while an update is being installed.
+            !startOnWifi || connection.ready -> R.string.waiting_for_start
+            connection.metered -> R.string.waiting_on_metered_wifi
+            connection.offline -> R.string.waiting_for_internet
             else -> R.string.waiting_for_wifi
         })
         val done = item.savedCount + item.skippedCount

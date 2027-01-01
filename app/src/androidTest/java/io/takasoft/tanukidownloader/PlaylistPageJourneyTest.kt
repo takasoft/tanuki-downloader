@@ -1,5 +1,6 @@
 package io.takasoft.tanukidownloader
 
+import android.content.Context
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -228,6 +229,8 @@ class PlaylistPageJourneyTest : Journey() {
         TestHooks.playlistJson = { _, _ ->
             listing("Later $tag", (saved + new).map { JSONObject().put("id", it).put("title", "Later $it") })
         }
+        // On Wi-Fi it would start by itself.
+        context.getSharedPreferences("download_settings", Context.MODE_PRIVATE).edit().putBoolean("start_on_wifi", false).commit()
         launch()
         ui.select("Audio (M4A)")
         ui.pasteLink("https://www.youtube.com/playlist?list=PLlater$tag")

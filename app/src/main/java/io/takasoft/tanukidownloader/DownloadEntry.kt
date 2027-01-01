@@ -72,6 +72,7 @@ internal fun DownloadEntry(
     onShare: (MediaStoreSaver.Saved) -> Unit,
     errorReport: ErrorReporter,
     startOnWifi: Boolean = true,
+    connection: Connection = Connection(),
     onStart: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -111,7 +112,7 @@ internal fun DownloadEntry(
                 }
             }
             val saved = item.saved
-            EntryDetails.status(item, words, startOnWifi)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            EntryDetails.status(item, words, startOnWifi, connection)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             for ((count, text) in listOf(item.namedCount to R.plurals.playlist_named, item.unnamedCount to R.plurals.playlist_unnamed)) {
                 if (count > 0) Text(pluralStringResource(text, count, count), style = MaterialTheme.typography.bodyMedium)
             }

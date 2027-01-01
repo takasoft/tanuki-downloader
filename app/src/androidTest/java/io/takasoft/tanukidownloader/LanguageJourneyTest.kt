@@ -129,6 +129,8 @@ class LanguageJourneyTest : Journey() {
     @Test
     fun aListFromAReleasedVersionFollowsTheLanguage() {
         val old = checkNotNull(javaClass.getResource("/history-2026.12.30-1914-to-2026.12.31-1333.json")).readText()
+        // The ones that wait would start on Wi-Fi.
+        context.getSharedPreferences("download_settings", 0).edit().putBoolean("start_on_wifi", false).commit()
         for (language in listOf("en", "ja", "es")) {
             AppLanguage.set(context, language)
             finishActivities()

@@ -623,18 +623,29 @@ class Gate:
             self.step(test, argument, "verify")
 
     def wifi_start(self) -> None:
-        """Wi-Fi starts a waiting download after the app was killed, and after the phone was restarted."""
+        """Wi-Fi starts a waiting download after the app was killed, also after a restart and after metered Wi-Fi."""
         test, argument = "WifiStartKilledTest", "wifiStart"
         permission = f"{PACKAGE} android.permission.POST_NOTIFICATIONS"
 
-        def reconnect() -> None:
-            self.device.shell("svc wifi disable")
-            time.sleep(15)
+        def unmeter() -> None:
+            for network in self.device.shell("cmd netpolicy list wifi-networks true").splitlines():
+                self.device.shell(f"cmd netpolicy set metered-network {network.rpartition(';')[0]} undefined")
+
+        def connect() -> None:
             self.device.shell("svc wifi enable")
 
-        for add, connect in (("add", lambda: self.device.shell("svc wifi enable")), ("addOnWifi", reconnect),
-                             ("addOnWifi", self.device.restart)):
-            if connect == self.device.restart and not self.device.is_emulator:
+        def restart() -> None:
+            self.device.restart()
+            connect()
+
+        def leave_metered() -> None:
+            self.device.shell("svc wifi disable")
+            time.sleep(15)
+            unmeter()
+            connect()
+
+        for add, change in (("add", connect), ("add", restart), ("addOnMeteredWifi", leave_metered)):
+            if change == restart and not self.device.is_emulator:
                 self.results.append(Result(f"{test} [restart]", "skipped", 0, "it restarts the device, so it runs on emulators only"))
                 continue
             try:
@@ -643,7 +654,7 @@ class Gate:
                 if not self.step(test, argument, add, crash_expected=True):
                     continue
                 self.device.run("logcat", "-c")
-                connect()
+                change()
                 started = time.time()
                 while time.time() - started < 120 and "Wi-Fi started" not in self.device.run("logcat", "-d", "-s", "TanukiDownloader"):
                     time.sleep(2)
@@ -652,6 +663,7 @@ class Gate:
                 (self.out / f"wifi-start-{len(self.results)}.log").write_text(log, encoding="utf-8")
                 self.step(test, argument, "verify")
             finally:
+                unmeter()
                 self.device.shell("svc wifi enable; content delete --uri content://telephony/carriers --where \"name='TanukiTest'\"")
 
     def self_update(self) -> bool:

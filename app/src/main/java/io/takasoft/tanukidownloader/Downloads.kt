@@ -131,7 +131,7 @@ internal class Downloads private constructor(private val app: Application) {
         }
     }
 
-    /** Starts waiting items when the phone connects to Wi-Fi. */
+    /** Starts waiting items when the phone is on Wi-Fi. */
     val wifi = WifiStart(app, this, scope)
 
     /** Returns once the queue as it is now is on disk. Android can stop the app right after background work ends. */
@@ -230,23 +230,20 @@ internal class Downloads private constructor(private val app: Application) {
     /** Starts every waiting item now, on any network, in the order they were added. */
     fun startAll() = begin(onWifi = false) { true }
 
-    /** Starts the waiting items that [connection] lets start. They stop again when Wi-Fi is lost. */
-    fun startOnWifi(connection: Connection) = begin(onWifi = true, connection::starts)
+    /** Starts every waiting item if [connection] allows it. They stop again when Wi-Fi is lost. */
+    fun startOnWifi(connection: Connection) {
+        if (connection.ready) begin(onWifi = true) { true }
+    }
 
     private fun begin(onWifi: Boolean, which: (DownloadItem) -> Boolean) {
         if (onWifi && paused.value) return
         val ids = items.value.filter { it.phase == Phase.Waiting && which(it) }.map { it.id }.toSet()
         change { items ->
             items.map {
-                if (it.id in ids) it.copy(phase = Phase.Queued, onWifi = onWifi, heldOn = null) else it
+                if (it.id in ids) it.copy(phase = Phase.Queued, onWifi = onWifi) else it
             }
         }
         items.value.filter { it.id in ids }.forEach(::run)
-    }
-
-    /** Keeps every waiting item from starting on the Wi-Fi connection [wifi], which the phone already has. */
-    fun holdWaiting(wifi: String?) = change { items ->
-        items.map { if (it.phase == Phase.Waiting) it.copy(heldOn = wifi) else it }
     }
 
     /** Stops what Wi-Fi started and puts it back to waiting. A file that is being saved needs no network and is finished. */
@@ -264,7 +261,7 @@ internal class Downloads private constructor(private val app: Application) {
 
     private fun backToWaiting(id: String) = updateDownload(id) {
         // Failed playlist items are tried again too, so their count starts over.
-        it.copy(phase = Phase.Waiting, progress = -1f, note = null, onWifi = false, heldOn = null, failedCount = 0)
+        it.copy(phase = Phase.Waiting, progress = -1f, note = null, onWifi = false, failedCount = 0)
     }
 
     /** Whether [id] can't go on because Wi-Fi started it and is gone. Its error is then only a consequence. */
@@ -303,7 +300,7 @@ internal class Downloads private constructor(private val app: Application) {
     }
 
     /**
-     * Adds an item and starts it, or with [wait] leaves it waiting. [details] is what is already known about a
+     * Adds an item and starts it, or with [wait] leaves it to [wifi] or the user. [details] is what is already known about a
      * single video, so its entry has a name while it waits, and [picture] is a saved file to show for it until then.
      * [named] are saved videos that only get the playlist's name, see [DownloadRequest].
      */
@@ -315,7 +312,7 @@ internal class Downloads private constructor(private val app: Application) {
             request = DownloadRequest(sources, options, named), createdAt = System.currentTimeMillis(), source = source,
             pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000),
             coverFile = picture)
-            .let { if (wait) it.copy(phase = Phase.Waiting, heldOn = wifi.refresh().wifi) else it }
+            .let { if (wait) it.copy(phase = Phase.Waiting) else it }
         change { it + item }
         if (!wait) run(item)
         return item.id

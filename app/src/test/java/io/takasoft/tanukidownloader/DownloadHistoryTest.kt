@@ -77,17 +77,17 @@ class DownloadHistoryTest {
     }
 
     @Test fun waitingItemsAndDownloadsThatWifiStartedKeepWaiting() {
-        val waiting = done.copy(id = "waiting", phase = Phase.Waiting, note = null, heldOn = "4:100", finishedAt = null,
+        val waiting = done.copy(id = "waiting", phase = Phase.Waiting, note = null, finishedAt = null,
             savedCount = 1, doneSources = setOf(1))
-        val running = waiting.copy(id = "running", phase = Phase.Downloading, onWifi = true, heldOn = null, failedCount = 1)
+        val running = waiting.copy(id = "running", phase = Phase.Downloading, onWifi = true, failedCount = 1)
         val cancelling = running.copy(id = "cancelling", phase = Phase.Cancelling)
         val unusable = waiting.copy(id = "unusable", request = null)
         val store = DownloadHistoryStore(File(tmp.root, DownloadHistory.FILE_NAME))
         store.write(listOf(waiting, running, cancelling, unusable))
         val restored = store.read().associateBy { it.id }
         assertEquals(waiting, restored.getValue("waiting"))
-        // It may start again on any Wi-Fi, and skips the song that it had saved.
-        assertEquals(waiting.copy(id = "running", heldOn = null), restored.getValue("running"))
+        // It may start again on Wi-Fi, and skips the song that it had saved.
+        assertEquals(waiting.copy(id = "running"), restored.getValue("running"))
         assertEquals(Phase.Cancelled, restored.getValue("cancelling").phase)
         assertEquals(Phase.Interrupted, restored.getValue("unusable").phase)
     }
@@ -162,9 +162,8 @@ class DownloadHistoryTest {
             "running" to listOf("Interrupted", "中断しました", "Interrumpida"),
             "running-on-wifi" to listOf("Waiting for Wi-Fi.", "Wi-Fi接続を待っています。", "Esperando una conexión Wi-Fi."),
             "cancelling" to listOf("Cancelled", "キャンセルしました", "Cancelada"),
-            "waiting-playlist" to listOf("Waiting. Tap Start, or it starts the next time Wi-Fi connects. 1 of 3 done.",
-                "待機中です。「開始」をタップするか、次にWi-Fiに接続したときに始まります。3件中1件が完了。",
-                "En espera. Toca Empezar, o empezará la próxima vez que se conecte el Wi-Fi. Listos: 1 de 3."),
+            // Those versions kept it from starting on the Wi-Fi that it was added on.
+            "waiting-playlist" to listOf("Waiting for Wi-Fi. 1 of 3 done.", "Wi-Fi接続を待っています。3件中1件が完了。", "Esperando una conexión Wi-Fi. Listos: 1 de 3."),
         )
         for ((id, texts) in expected) assertEquals(id, texts, FileWords.all.map { status(byId.getValue(id), it) })
 
