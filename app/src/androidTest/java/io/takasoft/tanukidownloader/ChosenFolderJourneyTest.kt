@@ -351,15 +351,19 @@ class ChosenFolderJourneyTest : Journey() {
         }
         if (Build.VERSION.SDK_INT == 30) {
             // The picker in Android 11's emulator image ignores simulated taps on folders, also without the app.
-            ui.waitFor("the picker") { Unit.takeIf { ui.root()?.packageName?.contains("documentsui") == true } }
-            ui.shell("am force-stop ${ui.root()?.packageName}")
+            fun inPicker() = ui.root()?.packageName?.contains("documentsui") == true
+            ui.waitFor("the picker") { Unit.takeIf { inPicker() } }
+            // Back goes up through the folders first.
+            repeat(4) { if (inPicker()) ui.pressBack() }
             ui.findLabel("Save folders")
             pick(MediaKind.VIDEO, "primary:Movies/$top")
         } else {
             access.open(top)
             access.allow(top)
         }
-        ui.scrollTo("Movies/$top")
+        ui.waitFor("the folder to be chosen") { Unit.takeIf { settings.contains("save_folder_video") } }
+        // In the settings, or as "Save to" on the main screen.
+        scrollToText(Regex("Movies/$top$"))
         assertEquals("Movies/$top", settings.getString("save_folder_video", null))
         assertFalse(settings.contains("save_folder_video_tree"))
         assertEquals(0, context.contentResolver.persistedUriPermissions.size)

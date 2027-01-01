@@ -90,7 +90,8 @@ avdmanager create avd --name TanukiFolders --device pixel_7 --package "system-im
 python scripts/release_gate.py --avd TanukiFolders --serial emulator-5566 --tests ChosenFolderJourneyTest,KilledFolderSaveTest
 ```
 
-The SD card test fills the card, takes it out, and puts it back.
+The SD card test fills the card, takes it out, and puts it back. The app also supports Android 10 and 11, where pickers and folder
+access differ. The `default` images of `android-29` and `android-30` have a picker too.
 
 The tests for downloads that wait for Wi-Fi switch the device's Wi-Fi off and on, so don't run them on a phone that is
 connected through wireless debugging. On the emulator, which has no access point for mobile data, they add one and

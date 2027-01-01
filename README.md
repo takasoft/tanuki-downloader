@@ -24,6 +24,7 @@ These were made from generated test media, not real songs or videos.
 <img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and the site each one is from" width="200">
 <img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
 <img src="docs/screenshots/settings.png" alt="The settings page with the settings for new links and the download queue" width="200">
+<img src="docs/screenshots/save-folders.png" alt="The settings for the save folders, with a Choose folder button for music and one for videos" width="200">
 </p>
 
 ## Features
@@ -140,7 +141,7 @@ unless you had chosen another folder.
   brackets. Files that the app didn't save itself are only replaced if you turn on **Overwrite existing files**, and never get a
   playlist's name.
 - **Other apps** show the files in folders on the phone and on SD cards like any others. They usually don't show files on a USB drive, or in
-  a folder with a file named `.nomedia`. Play and Share in this app work there too.
+  a folder with a file named `.nomedia`. Play and Share in this app work there too. Saving to a USB drive hasn't been tried with a real one yet.
 - **While a file is being saved** into a folder outside Music, Movies, and Download, it has a hidden name that starts with `.tanuki-`. File managers
   that show hidden files can see it. If the app is closed in the middle, it deletes that file the next time it starts.
 - **Convert to audio** first copies a video from such a folder into the app, because Android doesn't let FFmpeg open it there. The phone
