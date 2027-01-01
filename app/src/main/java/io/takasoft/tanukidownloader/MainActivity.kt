@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                     onConvert = vm::convertToAudio,
                                     onDownloadPreview = vm::downloadPreview,
                                     onDismissLinkPreview = vm::dismissLinkPreview,
+                                    onThumbnailFailed = vm::thumbnailFailed,
                                     errorReport = vm::errorReport,
                                     banner = update.banner?.let { release ->
                                         {
@@ -448,6 +449,7 @@ internal fun DownloaderScreen(
     onConvert: (String) -> Unit = {},
     onDownloadPreview: () -> Unit = {},
     onDismissLinkPreview: () -> Unit = {},
+    onThumbnailFailed: (url: String) -> Unit = {},
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
         ErrorMessages.report(message, detail, link, format, step, BuildConfig.VERSION_NAME, null, failedAt)
     },
@@ -534,7 +536,7 @@ internal fun DownloaderScreen(
                         !it.finished && it.kind == state.kind && it.itemCount == 1 &&
                             LinkParser.itemId(it.url) == preview.videoId
                     }
-                    LinkPreviewCard(preview, state.kind, queued) { problem, detail ->
+                    LinkPreviewCard(preview, state.kind, queued, onThumbnailFailed) { problem, detail ->
                         errorReport(english.text(problem), detail, preview.url, reportFormat(state.kind, state.videoQuality),
                             FailedStep.INFO, null)
                     }

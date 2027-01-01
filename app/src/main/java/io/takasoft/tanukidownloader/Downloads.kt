@@ -711,7 +711,7 @@ internal class Downloads private constructor(private val app: Application) {
         val grouping = PlaylistGrouping.combined(
             previous + facts.tags["grouping"] + PlaylistGrouping.tagFor(membership(source, options)))
         // A short limit, because the picture isn't worth a long wait here when the video has one too.
-        val cover = fetchCover(source.url, null, work, connectMs = 3_000, readMs = 5_000) ?: AudioConverter(app).frame(video, work)
+        val cover = fetchCover(source.url, emptyList(), work, connectMs = 3_000, readMs = 5_000) ?: AudioConverter(app).frame(video, work)
         tagger.tagDownload(song, SongNames.edits(facts.tags, video.displayName, source, grouping), cover, work)
     }
 
@@ -728,6 +728,8 @@ internal class Downloads private constructor(private val app: Application) {
         // stays the same for an item that goes back to waiting, so yt-dlp continues the file it had begun.
         val itemId = LinkParser.itemId(source.url)
         val otherSite = LinkParser.site(source.url) != null
+        // From the preview. yt-dlp's own address replaces it in the entry, but that one can fail too.
+        val picture = item(id)?.pictureUrl
         val workDir = File(app.cacheDir, "downloads/$id-${itemId?.replace(' ', '-')}")
         val log = OutputLog()
         var saved = false
@@ -782,7 +784,7 @@ internal class Downloads private constructor(private val app: Application) {
                     throw DownloadStepFailure(log.step, log.lines(), YoutubeDLException("yt-dlp made a .${picked.extension} file"), it)
                 }
                 onProgress(-1f, 0, "[Metadata] Adding tags")
-                addTags(picked, source, known?.thumbnailUrl, replace, options, workDir)
+                addTags(picked, source, listOfNotNull(known?.thumbnailUrl, picture).distinct(), replace, options, workDir)
                 picked
             }
             onSaving()
@@ -819,26 +821,37 @@ internal class Downloads private constructor(private val app: Application) {
     /**
      * Writes the user's title, artist, and album, the playlist grouping tag, and, for audio, the
      * thumbnail as cover art. A copy being replaced keeps its playlists. Each part is optional, so a
-     * missing thumbnail or a failed tag step still saves the download. [picture] is where another site has the thumbnail.
+     * missing thumbnail or a failed tag step still saves the download. [pictures] is where another site may have the thumbnail.
      */
-    private fun addTags(file: File, source: DownloadSource, picture: String?, replace: List<MediaStoreSaver.Saved>,
+    private fun addTags(file: File, source: DownloadSource, pictures: List<String>, replace: List<MediaStoreSaver.Saved>,
                         options: DownloadOptions, work: File) {
         val tagger = TagWriter(app)
         val previous = replace.map { tagger.savedGrouping(it.uri, file.extension, work) }
         val grouping = PlaylistGrouping.combined(previous + PlaylistGrouping.tagFor(membership(source, options)))
         val edits = TagEdits(source.title, source.artist, source.album, grouping)
-        val cover = if (options.kind == MediaKind.AUDIO) fetchCover(source.url, picture, work) else null
+        val cover = if (options.kind == MediaKind.AUDIO) fetchCover(source.url, pictures, work) else null
         tagger.tagDownload(file, edits, cover, work)
     }
 
-    /** The video's thumbnail as a file for cover art, or null when it can't be loaded. */
-    private fun fetchCover(url: String, picture: String?, work: File, connectMs: Int = 10_000, readMs: Int = 15_000): File? {
+    /**
+     * The video's thumbnail as a file for cover art, or null when it can't be loaded. For another site than YouTube it is the
+     * first of [pictures] that works.
+     */
+    private fun fetchCover(url: String, pictures: List<String>, work: File, connectMs: Int = 10_000, readMs: Int = 15_000): File? {
         val videoId = LinkParser.videoId(url)
-        val address = videoId?.let { LinkPreviews.thumbnailUrl(it, TestHooks.previewBase) } ?: picture ?: return null
+        val bytes = if (videoId != null) coverBytes(LinkPreviews.thumbnailUrl(videoId, TestHooks.previewBase), connectMs, readMs)
+            else pictures.firstNotNullOfOrNull { address -> coverBytes(address, connectMs, readMs)?.let(RemoteThumbnails::asCover) }
         return try {
-            val bytes = RemoteThumbnails.fetch(address, connectMs, readMs)?.let { if (videoId == null) RemoteThumbnails.asCover(it) else it }
-                ?: return null
-            File(work, "cover.jpg").apply { writeBytes(bytes) }
+            bytes?.let { File(work, "cover.jpg").apply { writeBytes(it) } }
+        } catch (e: IOException) {
+            Log.w(TAG, "could not write the cover art", e)
+            null
+        }
+    }
+
+    private fun coverBytes(address: String, connectMs: Int, readMs: Int): ByteArray? {
+        return try {
+            RemoteThumbnails.fetch(address, connectMs, readMs)
         } catch (e: SocketTimeoutException) {
             Log.w(TAG, "no cover art: the server took too long")
             null

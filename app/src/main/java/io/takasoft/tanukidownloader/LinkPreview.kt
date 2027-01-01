@@ -45,6 +45,9 @@ data class LinkPreview(
     val savedKinds: Set<MediaKind> = emptySet(),
     /** The name of a site other than YouTube. */
     val site: String? = null,
+    /** Another address of the picture, for when [thumbnailUrl] can't be loaded. */
+    val backupThumbnailUrl: String? = null,
+    val thumbnailFailed: Boolean = false,
 ) {
     /** Whether Download can still work after [error]. For these problems it would only find the same again. */
     val worthTrying: Boolean get() = error !in setOf(Problem.NO_VIDEO_ON_PAGE, Problem.SEVERAL_VIDEOS, Problem.LIVE)
@@ -167,7 +170,8 @@ internal object LinkPreviews {
 
     /**
      * Adds what [details] knows to [preview]. yt-dlp's answer wins over oEmbed's for the text, but a
-     * thumbnail that is already showing is kept, so the image doesn't reload with a different size.
+     * thumbnail that is already showing is kept, so the image doesn't reload with a different size. A second
+     * address is only for when the first one fails.
      */
     fun merge(preview: LinkPreview, details: PreviewDetails, preferNew: Boolean): LinkPreview {
         fun pick(old: String?, new: String?) = if (preferNew) new ?: old else old ?: new
@@ -178,8 +182,17 @@ internal object LinkPreviews {
             durationSeconds = details.durationSeconds ?: preview.durationSeconds,
             uploadDate = details.uploadDate ?: preview.uploadDate,
             description = details.description ?: preview.description,
-        )
+            backupThumbnailUrl = details.thumbnailUrl?.takeIf { preview.thumbnailUrl != null && it != preview.thumbnailUrl }
+                ?: preview.backupThumbnailUrl,
+        ).withWorkingThumbnail()
     }
+
+    /** [url] couldn't be loaded. The other address takes its place, now or once it is known. */
+    fun thumbnailFailed(preview: LinkPreview, url: String): LinkPreview =
+        if (url == preview.thumbnailUrl) preview.copy(thumbnailFailed = true).withWorkingThumbnail() else preview
+
+    private fun LinkPreview.withWorkingThumbnail() = if (!thumbnailFailed || backupThumbnailUrl == null) this
+        else copy(thumbnailUrl = backupThumbnailUrl, backupThumbnailUrl = null, thumbnailFailed = false)
 
     private fun JSONObject.text(name: String): String? =
         if (isNull(name)) null else optString(name).trim().takeIf { it.isNotEmpty() }

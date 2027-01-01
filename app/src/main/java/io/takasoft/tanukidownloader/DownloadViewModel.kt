@@ -593,6 +593,9 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
     private fun previewFailed(id: String, problem: Problem, detail: String?) =
         updatePreview(id) { it.copy(loadingDetails = false, error = problem, errorDetail = detail) }
 
+    /** The preview's picture at [url] couldn't be loaded, so another address is tried, and goes along to the queue. */
+    fun thumbnailFailed(url: String) = _state.update { it.copy(preview = it.preview?.let { preview -> LinkPreviews.thumbnailFailed(preview, url) }) }
+
     /** The preview's Download button. It works while details are still loading and after they failed. */
     fun downloadPreview() {
         val preview = _state.value.preview ?: return

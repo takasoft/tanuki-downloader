@@ -247,6 +247,30 @@ class OtherSitesJourneyTest : Journey() {
         assertTrue("a link is never sent on", "/elsewhere" !in asked)
     }
 
+    /** When one of the two pictures is missing, the preview and the song's cover have the other one. */
+    @Test
+    fun aMissingPictureIsReplacedByTheOtherOne() {
+        server.serve("/clip.mp4", FixtureServer.Response.file(Fixtures.video(context, work, "clip", seconds = 3), "video/mp4"))
+        launch()
+        ui.select("Audio (M4A)")
+        for ((number, works) in listOf("401" to "page", "402" to "quick")) {
+            val link = "https://vimeo.com/$number"
+            val id = expect(link, MediaKind.AUDIO)
+            picture("/$works-$number.png")
+            quickAnswer(FixtureServer.Response.json(JSONObject().put("title", "Quick $number $tag").put("thumbnail_url", server.url("/quick-$number.png")).toString()))
+            server.clipPage("/$number", "Full $number $tag", "/clip.mp4", picture = server.url("/page-$number.png"))
+            ui.pasteLink(link)
+            ui.findLabel("Full $number $tag", timeoutMs = 60_000)
+            ui.findLabel("Video thumbnail")
+            ui.clickAfterScrolling("Download audio")
+            val cover = checkNotNull(coverOf(awaitSaved(MediaKind.AUDIO, id).uri)) { "$number has no cover" }
+            assertTrue(number, Color.green(BitmapFactory.decodeByteArray(cover, 0, cover.size).getPixel(10, 10)) > 200)
+            awaitQueueEnd()
+            val asked = server.requests().map { it.path }.toSet()
+            assertTrue("$asked", "/quick-$number.png" in asked && "/page-$number.png" in asked)
+        }
+    }
+
     /** A video that needs an account still has its quick title, with yt-dlp's reason under it. */
     @Test
     fun aQuickTitleDoesntHideWhatIsWrong() {

@@ -88,6 +88,21 @@ class LinkPreviewTest {
         assertEquals("Full" to "https://img.example/b.jpg", full.title to full.thumbnailUrl)
     }
 
+    @Test fun aPictureThatFailsIsReplacedByTheOtherOne() {
+        val start = LinkPreview("https://vimeo.com/1", "vimeo.com 0123456789", thumbnailUrl = "quick", site = "vimeo.com")
+        val other = PreviewDetails(thumbnailUrl = "full")
+        val both = LinkPreviews.merge(start, other, preferNew = true)
+        assertEquals("the one on screen stays", "quick", both.thumbnailUrl)
+        // Whether the picture fails before or after yt-dlp has answered.
+        assertEquals("full", LinkPreviews.thumbnailFailed(both, "quick").thumbnailUrl)
+        assertEquals("full", LinkPreviews.merge(LinkPreviews.thumbnailFailed(start, "quick"), other, preferNew = true).thumbnailUrl)
+        // Both failed, or the news is about an older picture.
+        val last = LinkPreviews.thumbnailFailed(both, "quick")
+        assertEquals("full", LinkPreviews.thumbnailFailed(last, "full").thumbnailUrl)
+        assertEquals(both, LinkPreviews.thumbnailFailed(both, "older"))
+        assertNull("the same address isn't tried twice", LinkPreviews.merge(start, PreviewDetails(thumbnailUrl = "quick"), preferNew = true).backupThumbnailUrl)
+    }
+
     @Test fun durationsReadLikeYouTube() {
         assertEquals("0:05", LinkPreviews.duration(5))
         assertEquals("3:05", LinkPreviews.duration(185))
