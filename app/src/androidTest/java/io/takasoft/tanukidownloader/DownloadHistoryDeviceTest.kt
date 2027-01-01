@@ -80,7 +80,7 @@ class DownloadHistoryDeviceTest {
 
         /** A finished song whose file is not on the device, and a video download that was running. */
         internal fun seedRecords(): List<DownloadRecord> {
-            val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, "Music/TanukiDownloader")
+            val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolder("Music/TanukiDownloader"))
             val done = DownloadRecord(
                 id = DONE_ID, url = "https://youtu.be/aaaaaaaaaaa", kind = MediaKind.AUDIO,
                 videoQuality = VideoQuality.AUTO, itemCount = 1, title = "History test song",
@@ -96,7 +96,7 @@ class DownloadHistoryDeviceTest {
             val running = done.copy(id = RUNNING_ID, url = "https://youtu.be/bbbbbbbbbbb", kind = MediaKind.VIDEO,
                 title = null, phase = Phase.Downloading, file = null,
                 request = DownloadRequest(listOf(DownloadSource("https://youtu.be/bbbbbbbbbbb", null)),
-                    options.copy(kind = MediaKind.VIDEO, relativePath = "Download/TanukiDownloader")),
+                    options.copy(kind = MediaKind.VIDEO, folder = SaveFolder("Download/TanukiDownloader"))),
                 finishedAt = null)
             return listOf(done, running)
         }

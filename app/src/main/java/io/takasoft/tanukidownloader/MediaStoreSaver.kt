@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
-import android.os.Environment
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import android.util.Log
@@ -15,21 +14,22 @@ import java.io.IOException
 
 /**
  * Copies a finished download into shared storage so it shows up in Files, Photos or Gallery, and
- * music players, in the chosen Music, Download, or Movies subfolder.
+ * music players, in Music, Movies, or Download. [ChosenFolders] has the other folders.
  *
  * Uses MediaStore with IS_PENDING (Android 10+), so no storage permission is needed and other apps
  * never see a half-written file. If the copy fails the pending entry is deleted. The app only reads
  * back files it saved itself, which Android allows without any permission.
  */
 class MediaStoreSaver(private val context: Context) {
-    class ReplacementCleanupException(val saved: Saved, cause: SecurityException) :
+    class ReplacementCleanupException(val saved: Saved, cause: Throwable?, val problem: FolderProblem? = null) :
         IOException("Could not remove a previous copy", cause)
 
     data class Saved(
+        /** Of a MediaStore row, or of a file in one of the [ChosenFolders]. */
         val uri: Uri,
         val displayName: String,
         val mimeType: String,
-        /** The MediaStore RELATIVE_PATH without a trailing slash, for example "Music/TanukiDownloader". */
+        /** The file's folder like [SaveFolder.location], for example "Music/TanukiDownloader". */
         val location: String,
         val kind: MediaKind,
         val title: String? = null,
@@ -38,6 +38,8 @@ class MediaStoreSaver(private val context: Context) {
         val resolution: String? = null,
         val durationMs: Long? = null,
         val sizeBytes: Long? = null,
+        /** False for a file that something else put into a chosen folder. Its tags are left alone. */
+        val own: Boolean = true,
     )
 
     @Throws(IOException::class)
@@ -45,8 +47,8 @@ class MediaStoreSaver(private val context: Context) {
         file: File,
         kind: MediaKind,
         replace: List<Saved> = emptyList(),
-        /** A [SaveFolders.relativePath], for example "Music/TanukiDownloader" or "Download/TanukiDownloader". */
-        relativePath: String = SaveFolders().relativePath(kind),
+        /** A folder for which [SaveFolders.isShared] holds, for example "Music/TanukiDownloader". */
+        relativePath: String = SaveFolders.default(kind).location,
         title: String? = null,
     ): Saved = synchronized(writeLock) { saveNow(file, kind, replace, relativePath, title) }
 
@@ -57,10 +59,7 @@ class MediaStoreSaver(private val context: Context) {
         relativePath: String,
         title: String?,
     ): Saved {
-        val root = relativePath.substringBefore('/')
-        val roots = if (kind == MediaKind.AUDIO) listOf(Environment.DIRECTORY_MUSIC)
-            else VideoRoot.entries.map { it.directory }
-        require(root in roots && DownloadNames.validFolder(relativePath.substringAfter('/', "")))
+        require(SaveFolders.isShared(relativePath, kind))
         val resolver = context.contentResolver
         // Android's own list, because MediaStore adds another ending to a name that doesn't go with the type.
         val mimeType = OutputFiles.mimeTypeFor(file)
@@ -68,8 +67,8 @@ class MediaStoreSaver(private val context: Context) {
             ?: throw IOException("Android has no ${kind.name.lowercase()} type for .${file.extension} files")
         val collection = collection(kind)
         val folder = relativePath
-        // MediaStore rejects Download as a Video.Media path, so videos saved there are created through Downloads.
-        val insertInto = if (root == Environment.DIRECTORY_DOWNLOADS) {
+        // MediaStore rejects Download as a path for videos and songs, so files there are created through Downloads.
+        val insertInto = if (relativePath.substringBefore('/') == SaveFolders.DOWNLOAD) {
             MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         } else collection
         val name = if (title == null) file.name else DownloadNames.renamedFile(file.name, title)
@@ -106,13 +105,18 @@ class MediaStoreSaver(private val context: Context) {
                     sizeBytes = file.length())
             }
         Log.i(TAG, "read back $uri")
+        removeOld(saved, replace)
+        return saved
+    }
+
+    /** Deletes the copies that [saved] replaces. The new one is there already and stays if this fails. */
+    @Throws(ReplacementCleanupException::class)
+    internal fun removeOld(saved: Saved, replace: List<Saved>) {
         try {
-            replace.forEach { resolver.delete(it.uri, null, null) }
-        } catch (e: SecurityException) {
-            // The new copy is already published. Don't roll it back if cleanup fails.
+            replace.forEach { context.contentResolver.deleteSaved(it.uri) }
+        } catch (e: RuntimeException) {
             throw ReplacementCleanupException(saved, e)
         }
-        return saved
     }
 
     private fun <T> readFileDetails(uri: Uri, kind: MediaKind, read: (Cursor) -> T): T {

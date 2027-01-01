@@ -50,7 +50,7 @@ class PersistenceAcrossInstallTest {
                 vm.setKind(MediaKind.AUDIO)
                 vm.setVideoQuality(VideoQuality.P480)
                 vm.setParallelDownloads(2)
-                vm.setFolders(FOLDERS)
+                MediaKind.entries.forEach { vm.setFolder(it, FOLDERS.of(it)) }
                 vm.setPreviewShared(true)
                 vm.setPreviewPasted(false)
                 vm.setPreviewSearch(true)
@@ -124,7 +124,7 @@ class PersistenceAcrossInstallTest {
                 vm.setKind(MediaKind.VIDEO)
                 vm.setVideoQuality(VideoQuality.AUTO)
                 vm.setParallelDownloads(DownloadViewModel.DEFAULT_PARALLEL)
-                vm.setFolders(SaveFolders())
+                MediaKind.entries.forEach(vm::useDefaultFolder)
                 vm.setPreviewShared(DownloadViewModel.DEFAULT_PREVIEW_SHARED)
                 vm.setPreviewPasted(DownloadViewModel.DEFAULT_PREVIEW_PASTED)
                 vm.setPreviewSearch(DownloadViewModel.DEFAULT_PREVIEW_SEARCH)
@@ -180,7 +180,7 @@ class PersistenceAcrossInstallTest {
         return DownloadHistoryDeviceTest.seedRecords().first().copy(
             id = KEPT_ID, url = url, title = null,
             request = DownloadRequest(listOf(DownloadSource(url, null)),
-                DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolders().relativePath(MediaKind.AUDIO))),
+                DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolders().audio)),
             file = SavedFileRecord(file.uri.toString(), file.displayName, file.mimeType, file.location, file.kind,
                 file.title, file.artist, file.album, file.resolution),
         )
@@ -188,13 +188,13 @@ class PersistenceAcrossInstallTest {
 
     /** Added to the queue. "Start on Wi-Fi" is off, so only Start would run it. */
     private fun waitingRecord() = DownloadHistoryDeviceTest.seedRecords().last().copy(id = WAITING_ID, url = "https://youtu.be/ccccccccccc",
-        request = DownloadRequest(listOf(DownloadSource("https://youtu.be/ccccccccccc", null)), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, "Download/TanukiDownloader")),
+        request = DownloadRequest(listOf(DownloadSource("https://youtu.be/ccccccccccc", null)), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, SaveFolder("Download/TanukiDownloader"))),
         phase = Phase.Waiting)
 
     private companion object {
         const val WAITING_ID = "history-test-waiting"
         const val SONG_FILE = "Kept song [persistTst1].m4a"
         const val KEPT_ID = "history-test-kept"
-        val FOLDERS = SaveFolders(audio = "PracticeSongs", video = "PracticeClips", videoRoot = VideoRoot.MOVIES)
+        val FOLDERS = SaveFolders(SaveFolder("Music/PracticeSongs"), SaveFolder("Download/PracticeClips"))
     }
 }

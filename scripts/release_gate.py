@@ -17,7 +17,7 @@ build the whole app again. An APK that is already on the device, byte for byte, 
 
 All tests that can run together do, without moving animations, which are slow to draw on an emulator. The
 ones that need animations follow. Then come the tests that need something in between: killing the
-app during a tag write, a download, and a conversion, Wi-Fi connecting while the app is not running and
+app during a tag write, a download, a conversion, and a copy into a chosen folder, Wi-Fi connecting while the app is not running and
 after a restart of the emulator, installing the app again as an update, the app updating itself, and a
 backup and restore. The last two leave a newer version or remove the app first, so they run on emulators only.
 
@@ -622,6 +622,15 @@ class Gate:
         if self.step(test, argument, "kill", crash_expected=True):
             self.step(test, argument, "verify")
 
+    def folder_save(self) -> None:
+        """What is left of a save into a folder from Android's picker, after the app was killed during it."""
+        test = "KilledFolderSaveTest"
+        if self.device.is_emulator:
+            self.killed(test, "killedFolderSave")
+        else:
+            self.results.append(Result(f"{test}#anUnfinishedFileIsRemovedAfterTheAppWasKilled", "skipped", 0,
+                                       "it needs root to open a folder, which only emulators have"))
+
     def wifi_start(self) -> None:
         """Wi-Fi starts a waiting download after the app was killed, also after a restart and after metered Wi-Fi."""
         test, argument = "WifiStartKilledTest", "wifiStart"
@@ -721,6 +730,7 @@ class Gate:
         self.killed("KilledWriteTest", "killedWrite")
         self.killed("KilledDownloadTest", "killedDownload")
         self.killed("KilledConversionTest", "killedConversion")
+        self.folder_save()
         self.wifi_start()
         self.persistence()
         if live:
@@ -739,7 +749,8 @@ class Gate:
         self.install_both()
         if "Update" in tests or "PersistenceAcrossInstallTest" in tests:
             self.push_updates()
-        steps = {"WifiStartKilledTest": self.wifi_start, "SelfUpdateTest": self.self_update, "PersistenceAcrossInstallTest": self.persistence}
+        steps = {"KilledFolderSaveTest": self.folder_save, "WifiStartKilledTest": self.wifi_start, "SelfUpdateTest": self.self_update,
+                 "PersistenceAcrossInstallTest": self.persistence}
         for test, run in steps.items():
             if test in tests.split(","):
                 run()

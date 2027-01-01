@@ -38,6 +38,8 @@ data class UiState(
     val artist: String = "",
     val album: String = "",
     val folders: SaveFolders = SaveFolders(),
+    /** What the settings say about the chosen folders. */
+    val folderNotes: Map<MediaKind, FolderNote> = emptyMap(),
     val overwrite: Boolean = false,
     val error: Message? = null,
     /** yt-dlp's own error line behind [error], shown on request for troubleshooting. */
@@ -150,6 +152,8 @@ data class DownloadItem(
     /** How many of [DownloadRequest.named] have the playlist's name now, and how many couldn't get it. */
     val namedCount: Int = 0,
     val unnamedCount: Int = 0,
+    /** Why the file, or some of a playlist's, went to the default folder instead of the chosen one. */
+    val folderProblem: FolderProblem? = null,
 ) {
     val finished: Boolean get() = phase == Phase.Done || phase == Phase.Failed || phase == Phase.Cancelled ||
         phase == Phase.Interrupted
@@ -221,7 +225,7 @@ data class DownloadOptions(
     val kind: MediaKind,
     val quality: VideoQuality,
     val overwrite: Boolean,
-    val relativePath: String,
+    val folder: SaveFolder,
     /** Set for items of a playlist download. It goes into each file's grouping tag, never the album. */
     val playlistTitle: String? = null,
 )
@@ -250,11 +254,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         videoQuality = preferences.getString(PREFERRED_VIDEO_QUALITY, null)?.let { saved ->
             VideoQuality.entries.firstOrNull { it.name == saved }
         } ?: VideoQuality.AUTO,
-        folders = SaveFolders.fromPreferences(
-            preferences.getString(AUDIO_FOLDER, null),
-            preferences.getString(VIDEO_FOLDER, null),
-            preferences.getString(VIDEO_ROOT, null),
-        ),
+        folders = SaveFolders.read { preferences.getString(it, null) },
         downloads = queue.items.value,
         parallelDownloads = parallelDownloads(preferences),
         previewShared = preferences.getBoolean(PREVIEW_SHARED, DEFAULT_PREVIEW_SHARED),
@@ -267,7 +267,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         versionPage = handle.get<String>(VERSION_PAGE)?.let { saved -> VersionPage.entries.firstOrNull { it.name == saved } },
     ))
     val state = _state.asStateFlow()
-    private val store = MediaStoreSaver(app)
+    private val store = SavedFiles(app)
+    private val chosenFolders = ChosenFolders(app)
     private var previewJob: Job? = null
     private var linkPreviewJob: Job? = null
     /** Always takes the newest queue, so changes from several threads can't put an older one back. */
@@ -291,6 +292,10 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             }
         }
         viewModelScope.launch { queue.wifi.connection.collect { connection -> _state.update { it.copy(connection = connection) } } }
+        // A download that couldn't use the chosen folder found out that something is wrong with it.
+        viewModelScope.launch {
+            _state.map { state -> state.downloads.count { it.folderProblem != null } }.distinctUntilChanged().collect { checkFolders() }
+        }
         // A download can finish while the page is open, so its saved marks follow the queue.
         viewModelScope.launch {
             _state.map { state -> if (state.playlist == null) null else state.downloads.map { it.saved?.uri to it.savedCount } }
@@ -353,7 +358,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     fun openSettings() {
         handle[SETTINGS_PAGE] = true
-        _state.update { it.copy(settingsOpen = true) }
+        _state.update { it.copy(settingsOpen = true, folderNotes = it.folderNotes.filterValues { note -> note != FolderNote.REFUSED }) }
+        checkFolders()
     }
 
     fun openVersionPage(page: VersionPage) {
@@ -470,10 +476,37 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
     fun setAlbum(album: String) = _state.update { it.copy(album = album) }
 
-    fun setFolders(folders: SaveFolders) {
-        require(folders.valid)
-        saveFolders(preferences, folders)
-        _state.update { it.copy(folders = folders) }
+    /** A folder from Android's picker. It is used from now on, unless the app can't save there. */
+    fun chooseFolder(kind: MediaKind, tree: Uri) {
+        viewModelScope.launch {
+            val folder = withContext(Dispatchers.IO) { chosenFolders.choose(tree, kind) }
+            if (folder == null) _state.update { it.copy(folderNotes = it.folderNotes + (kind to FolderNote.REFUSED)) }
+            else setFolder(kind, folder)
+        }
+    }
+
+    fun useDefaultFolder(kind: MediaKind) = setFolder(kind, SaveFolders.default(kind))
+
+    internal fun setFolder(kind: MediaKind, folder: SaveFolder) {
+        preferences.edit().apply { SaveFolders.values(kind, folder).forEach { (name, value) -> if (value == null) remove(name) else putString(name, value) } }.apply()
+        _state.update { it.copy(folders = it.folders.with(kind, folder), folderNotes = it.folderNotes - kind) }
+        checkFolders()
+    }
+
+    /** Looks at the chosen folders again. An SD card can come and go at any time, and Android can take the access away. */
+    fun checkFolders() {
+        viewModelScope.launch {
+            val folders = _state.value.folders
+            val notes = withContext(Dispatchers.IO) { MediaKind.entries.associateWith { chosenFolders.note(folders.of(it)) } }
+            _state.update { state ->
+                state.copy(folderNotes = MediaKind.entries.mapNotNull { kind ->
+                    // A folder that was chosen meanwhile gets its own look.
+                    val note = if (state.folderNotes[kind] == FolderNote.REFUSED || state.folders.of(kind) != folders.of(kind)) state.folderNotes[kind] else notes[kind]
+                    note?.let { kind to it }
+                }.toMap())
+            }
+        }
+        queue.checkFolders()
     }
 
     /**
@@ -669,8 +702,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
             _state.update { it.copy(queueEvent = event) }
             return
         }
-        val options = DownloadOptions(current.kind, current.videoQuality, overwrite = false,
-            relativePath = current.folders.relativePath(current.kind))
+        val options = DownloadOptions(current.kind, current.videoQuality, overwrite = false, folder = current.folders.of(current.kind))
         val id = queue.add(url, listOf(DownloadSource(url, null)), options, source, wait = current.queueLinks)
         val change = if (current.queueLinks) QueueChange.ADDED else QueueChange.QUEUED
         _state.update { it.copy(queueEvent = QueueEvent(id, source, change = change)) }
@@ -797,7 +829,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         }
         val overwrite = current.overwrite && current.url.isBlank()
         val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, overwrite,
-            current.folders.relativePath(MediaKind.AUDIO), request.options.playlistTitle)
+            current.folders.audio, request.options.playlistTitle)
         val details = if (video.itemCount > 1) PreviewDetails() else PreviewDetails(EntryDetails.title(video),
             EntryDetails.artist(video), durationSeconds = (video.saved?.durationMs ?: video.durationMs)?.div(1000))
         val queued = queue.add(video.url, request.sources, options, LinkSource.CONVERTED, details, video.thumbnailFile)
@@ -873,7 +905,7 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         _state.update { it.copy(loadingPlaylist = false, error = problem, errorDetail = detail) }
 
     private fun options(settings: UiState) = DownloadOptions(settings.kind, settings.videoQuality, settings.overwrite,
-        settings.folders.relativePath(settings.kind))
+        settings.folders.of(settings.kind))
 
     /** Queues the box's job, or with [wait] only adds it, and clears the link box so the next paste starts fresh. */
     private fun enqueue(url: String, sources: List<DownloadSource>, options: DownloadOptions,
@@ -917,9 +949,6 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
         internal const val PREFS = "download_settings"
         private const val PREFERRED_KIND = "preferred_media_kind"
         private const val PREFERRED_VIDEO_QUALITY = "preferred_video_quality"
-        private const val AUDIO_FOLDER = "audio_folder"
-        private const val VIDEO_FOLDER = "video_folder"
-        private const val VIDEO_ROOT = "video_root"
         private const val PARALLEL_DOWNLOADS = "parallel_downloads"
         const val PREVIEW_SHARED = "preview_shared_links"
         const val PREVIEW_PASTED = "preview_pasted_links"
@@ -941,11 +970,6 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
 
         internal fun parallelDownloads(preferences: android.content.SharedPreferences) =
             preferences.getInt(PARALLEL_DOWNLOADS, DEFAULT_PARALLEL).coerceIn(PARALLEL_RANGE)
-
-        private fun saveFolders(preferences: android.content.SharedPreferences, folders: SaveFolders) {
-            preferences.edit().putString(AUDIO_FOLDER, folders.audio).putString(VIDEO_FOLDER, folders.video)
-                .putString(VIDEO_ROOT, folders.videoRoot.name).apply()
-        }
 
         fun formatEta(seconds: Long): String =
             if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds % 3600 / 60, seconds % 60)

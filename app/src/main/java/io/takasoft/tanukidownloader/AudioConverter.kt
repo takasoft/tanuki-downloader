@@ -52,14 +52,15 @@ internal class AudioConverter(
     private val byPath: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
 ) {
     private val ffmpeg = BundledFfmpeg(context)
-    private val store = MediaStoreSaver(context)
+    private val store = SavedFiles(context)
 
     /** What the conversion needs to know about a video. [audioCodec] is null for one without sound. */
     data class Facts(val audioCodec: String?, val durationMs: Long?, val tags: Map<String, String>)
 
     /**
      * Runs [action] with [video] as a file that FFmpeg can open. A video can be larger than the free
-     * space, so it is only copied into [work] when it can't be opened in place.
+     * space, so it is only copied into [work] when it can't be opened in place. That is the case for chosen folders,
+     * which Android only opens for the app itself and not for FFmpeg.
      */
     @Throws(IOException::class)
     fun <T> open(video: MediaStoreSaver.Saved, work: File, action: (File) -> T): T {
@@ -67,6 +68,9 @@ internal class AudioConverter(
         if (direct != null) return action(direct)
         val copy = File(work, "video.${video.displayName.substringAfterLast('.', "mp4")}")
         try {
+            // Better than filling the phone up first.
+            val size = context.contentResolver.openFileDescriptor(video.uri, "r")?.use { it.statSize } ?: 0
+            if (size > work.usableSpace) throw ConversionFailure(Problem.NO_SPACE, outOfSpace = true)
             val input = context.contentResolver.openInputStream(video.uri) ?: throw ConversionFailure(Problem.VIDEO_GONE)
             input.use { copy.outputStream().use(it::copyTo) }
             return action(copy)
@@ -108,7 +112,7 @@ internal class AudioConverter(
 
     /** A picture from the video itself as cover art, or null when Android can't make one. */
     fun frame(video: MediaStoreSaver.Saved, work: File): File? = try {
-        val image = context.contentResolver.loadThumbnail(video.uri, Size(FRAME_PX, FRAME_PX), null)
+        val image = SavedPictures.load(context, video.uri, Size(FRAME_PX, FRAME_PX))
         File(work, "frame.jpg").apply { outputStream().use { image.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
     } catch (e: IOException) {
         Log.w(TAG, "no cover art from the video: ${e.message}")

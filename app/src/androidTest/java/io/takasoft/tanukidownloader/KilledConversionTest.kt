@@ -56,7 +56,7 @@ class KilledConversionTest {
         check(notes.edit().putString("id", id).commit())
         val saved = store.save(video, MediaKind.VIDEO)
         val url = "https://www.youtube.com/watch?v=$id"
-        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, saved.location)
+        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, SaveFolder(saved.location))
         val others = DownloadHistoryStore(history).read()
         DownloadHistoryStore(history).write(others + DownloadItem("killed-$id", url, MediaKind.VIDEO, 1, phase = Phase.Done,
             saved = saved, request = DownloadRequest(listOf(DownloadSource(url, null)), options), createdAt = 1, finishedAt = 2).toRecord())
@@ -65,7 +65,7 @@ class KilledConversionTest {
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "Unfinished [$id].m4a")
                 put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp4")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, SaveFolders().relativePath(MediaKind.AUDIO))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, SaveFolders().audio.location)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             })
         context.contentResolver.openOutputStream(checkNotNull(unfinished))!!.use { it.write(ByteArray(10_000)) }

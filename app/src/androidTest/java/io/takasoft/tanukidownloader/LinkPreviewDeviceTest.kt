@@ -167,7 +167,7 @@ class LinkPreviewDeviceTest {
         val request = checkNotNull(job.request)
         assertFalse(request.options.overwrite)
         assertNull(request.sources.single().title)
-        assertEquals(first.folders.relativePath(MediaKind.VIDEO), request.options.relativePath)
+        assertEquals(first.folders.video, request.options.folder)
         // The open preview and the box are untouched.
         assertEquals(other, first.preview?.videoId)
         assertEquals("https://www.youtube.com/watch?v=$other", first.url)
@@ -268,7 +268,7 @@ class LinkPreviewDeviceTest {
         val request = checkNotNull(job.request)
         assertFalse(request.options.overwrite)
         assertNull(request.sources.single().title)
-        assertEquals(first.folders.relativePath(MediaKind.AUDIO), request.options.relativePath)
+        assertEquals(first.folders.audio, request.options.folder)
 
         // The same intent delivered again adds nothing.
         instrumentation.runOnMainSync { vm.useLink(link) }

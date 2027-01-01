@@ -282,17 +282,14 @@ internal fun assertNothingLeftBehind() {
  */
 internal class RememberedState(private val context: Context) {
     private val names = listOf("download_settings", "updates")
-    private val history = File(context.filesDir, DownloadHistory.FILE_NAME)
-    private val notes = File(context.filesDir, SavedReleases.FILE_NAME)
+    private val files = listOf(DownloadHistory.FILE_NAME, SavedReleases.FILE_NAME, OwnFiles.FILE_NAME).map { File(context.filesDir, it) }
     private val saved = names.associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap() }
-    private val savedHistory = history.takeIf { it.isFile }?.readBytes()
-    private val savedNotes = notes.takeIf { it.isFile }?.readBytes()
+    private val savedFiles = files.associateWith { file -> file.takeIf { it.isFile }?.readBytes() }
 
     fun clear() {
         runBlocking { forgetApp() }
         names.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
-        history.delete()
-        notes.delete()
+        files.forEach { it.delete() }
     }
 
     fun restore() {
@@ -312,7 +309,6 @@ internal class RememberedState(private val context: Context) {
             }
             edit.commit()
         }
-        if (savedHistory == null) history.delete() else history.writeBytes(savedHistory)
-        if (savedNotes == null) notes.delete() else notes.writeBytes(savedNotes)
+        for ((file, bytes) in savedFiles) if (bytes == null) file.delete() else file.writeBytes(bytes)
     }
 }

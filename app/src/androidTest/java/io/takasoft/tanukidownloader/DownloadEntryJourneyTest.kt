@@ -128,7 +128,7 @@ class DownloadEntryJourneyTest : Journey() {
             created += MediaKind.AUDIO to id
             store.save(file, MediaKind.AUDIO)
         }
-        val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolders().relativePath(MediaKind.AUDIO))
+        val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolders().audio)
         fun source(id: String) = DownloadSource("https://www.youtube.com/watch?v=$id", null)
         val single = DownloadItem("old-single", source(ids[0]).url, MediaKind.AUDIO, 1, phase = Phase.Done,
             saved = files[0].copy(durationMs = null, sizeBytes = null),

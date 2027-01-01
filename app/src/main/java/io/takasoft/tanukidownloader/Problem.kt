@@ -64,6 +64,7 @@ enum class Problem(@StringRes val text: Int) : Message {
     NO_SOUND(R.string.error_no_sound),
     VIDEO_GONE(R.string.error_video_gone),
     VIDEO_NOT_ALLOWED(R.string.error_video_not_allowed),
+    VIDEO_FOLDER_GONE(R.string.error_video_folder_gone),
     NO_SPACE(R.string.error_no_space),
     CONVERSION_FAILED(R.string.error_conversion_failed),
     SONG_NOT_SAVED(R.string.error_song_not_saved),

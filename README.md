@@ -69,9 +69,8 @@ These were made from generated test media, not real songs or videos.
   in another app. With several players installed, Android asks which one to use and can remember
   your choice. Downloads that you started and that stopped because Android closed the app show as
   Interrupted and can be retried. Waiting ones keep waiting.
-- **Save folders.** Video goes to `Download/TanukiDownloader` and audio to
-  `Music/TanukiDownloader` by default. You can change both in the settings. New folders are used once
-  you tap Save.
+- **Any save folder.** Videos go to `Movies/TanukiDownloader` and music to `Music/TanukiDownloader`. In the
+  settings you can choose another folder for each, also on an SD card or a USB drive (see [Save folders](#save-folders)).
 - **Clear errors.** Failures say what went wrong in plain words. Copy error details puts the
   full details on the clipboard for a bug report.
 - **Japanese and other input methods.** Text being composed by the keyboard is never cut off
@@ -123,6 +122,32 @@ fixes that. These are the limits:
 
 File names end with the site's name and a short code made from the link, for example `Evening walk [videos.example 1f3a9c2b10].mp4`.
 That is how the app knows that you already have a video. The same video through a different link, or from another site, counts as a new one.
+
+## Save folders
+
+**Choose folder** in the settings opens Android's own folder picker, once for music and once for videos. The app needs no
+storage permission for that. Android gives it access to the folder you pick, and to nothing else. A new folder is only for
+new files. The ones that you already have stay where they are, and the app still finds, plays, shares, and converts them.
+
+Older versions, which had no **Choose folder** button, saved videos in `Download/TanukiDownloader`. Now new ones go to Movies,
+unless you had chosen another folder.
+
+- **Android doesn't allow every folder.** From Android 11 on, you can't pick the top of the phone's storage or of an SD
+  card, the Download folder itself, or the Android folder. Pick or make a folder inside instead.
+- **If the folder can't be used,** because the SD card is out, it is full, or the access is gone, nothing is lost. The file goes to
+  the default folder, and its entry and the settings say so. After a reinstall, choose the folder again.
+- **Files that are already there** count as saved if their name ends like the app's own, with the video's ID in
+  brackets. Files that the app didn't save itself are only replaced if you turn on **Overwrite existing files**, and never get a
+  playlist's name.
+- **Other apps** show the files in folders on the phone and on SD cards like any others. They usually don't show files on a USB drive, or in
+  a folder with a file named `.nomedia`. Play and Share in this app work there too.
+- **While a file is being saved** into a folder outside Music, Movies, and Download, it has a hidden name that starts with `.tanuki-`. File managers
+  that show hidden files can see it. If the app is closed in the middle, it deletes that file the next time it starts.
+- **Convert to audio** first copies a video from such a folder into the app, because Android doesn't let FFmpeg open it there. The phone
+  needs that much free space for a moment.
+
+The access to folders that you used earlier stays, so that their files can still be played. Uninstalling the app, or clearing its
+data, removes it.
 
 ## Waiting for Wi-Fi
 
@@ -222,7 +247,8 @@ YouTube is a trademark of Google LLC.
 | Install unknown apps | To install the app's own updates after you tap Update. Android asks you in its settings the first time. Everything else works without it |
 | Update apps without asking | Lets the app update itself without another question, on Android 12 and newer. It doesn't work for other apps |
 
-The app needs no storage permission, because Android lets it save into the shared folders and open its own files.
+The app needs no storage permission, because Android lets it save into the shared folders and open its own files. For
+any other folder, you give it access yourself by choosing it (see [Save folders](#save-folders)).
 
 ## Privacy
 
@@ -297,9 +323,9 @@ read back. If writing fails, the original is put back right away. If the app is 
 phone loses power in the middle, the file can stay cut off until the app next runs, and then the
 original is put back. Uninstalling the app or clearing its data before that removes the backup.
 Playlists are matched by name, so the same playlist is never listed twice, and a new position
-replaces the old one. Android only
-lets the app change files it saved itself, so after reinstalling the app, older files are left
-as they are.
+replaces the old one. The app only
+changes files it saved itself, so after reinstalling the app, older files are left
+as they are. In a [chosen folder](#save-folders), files that the download list still knows after a restore count as its own.
 
 ## Building
 

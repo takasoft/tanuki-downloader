@@ -257,7 +257,7 @@ class ConversionJourneyTest : Journey() {
         val videos = List(4) { video("List Artist - Listed ${it + 1} $tag", codec = if (it == 1) null else "aac", seconds = 3 + it) }
         val saved = store.save(Fixtures.song(context, work, "Listed 4 [${idOf(videos[3])}]", seconds = 6), MediaKind.AUDIO)
         val sources = videos.mapIndexed { index, video -> DownloadSource(link(idOf(video)), null, position = index + 1) }
-        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, videos[0].location, "Clips $tag")
+        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, SaveFolder(videos[0].location), "Clips $tag")
         writeHistory(DownloadItem("list", "https://www.youtube.com/playlist?list=PLclips", MediaKind.VIDEO, 4, phase = Phase.Done,
             note = Note.COUNTED, title = "Clips $tag", savedCount = 4, request = DownloadRequest(sources, options),
             createdAt = 1, finishedAt = 2, source = LinkSource.PASTED))
@@ -322,7 +322,7 @@ class ConversionJourneyTest : Journey() {
     private fun entry(video: MediaStoreSaver.Saved, source: DownloadSource = DownloadSource(link(idOf(video)), null)) =
         DownloadItem("video-${idOf(video)}", source.url, MediaKind.VIDEO, 1, phase = Phase.Done,
             saved = video, source = LinkSource.PASTED, createdAt = 1, finishedAt = 2,
-            request = DownloadRequest(listOf(source), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, video.location)))
+            request = DownloadRequest(listOf(source), DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, SaveFolder(video.location))))
 
     private fun writeHistory(vararg items: DownloadItem) = DownloadHistoryStore(history).write(items.map { it.toRecord() })
 

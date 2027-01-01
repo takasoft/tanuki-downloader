@@ -11,6 +11,7 @@ import android.os.Binder
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import java.io.File
 import java.io.FileNotFoundException
 
 /** Provides read-only, filename-bearing URIs without copying the saved file into a share cache. */
@@ -32,6 +33,8 @@ class SharedMediaProvider : ContentProvider() {
 
     override fun getType(uri: Uri): String? {
         val source = sourceUri(uri) ?: return null
+        // Android's provider for chosen folders goes by its own list, which calls some songs something else.
+        if (ChosenFolders.isChosen(source)) OutputFiles.mimeTypeFor(File(uri.lastPathSegment.orEmpty()))?.let { return it }
         return withProviderIdentity {
             try {
                 requireNotNull(context).contentResolver.getType(source)
@@ -70,7 +73,7 @@ class SharedMediaProvider : ContentProvider() {
         }
     }
 
-    // The recipient is granted only the wrapper URI. Read MediaStore as this app.
+    // The recipient is granted only the wrapper URI. Read the file as this app.
     private inline fun <T> withProviderIdentity(block: () -> T): T {
         val token = Binder.clearCallingIdentity()
         try {
@@ -87,11 +90,17 @@ class SharedMediaProvider : ContentProvider() {
         throw UnsupportedOperationException()
 
     companion object {
+        private const val FOLDER = "folder"
+
         /**
          * Maps a wrapper URI back to the MediaStore item it stands for. Paths are `kind/id/name`
-         * for the primary volume, and `kind/volume/id/name` for SD cards and USB drives.
+         * for the primary volume, and `kind/volume/id/name` for SD cards and USB drives. A file in one of the
+         * [ChosenFolders] has no such ID, so its path is `folder/address/name`. Another app can only open the
+         * addresses that this app has handed to it, because the provider isn't exported.
          */
         internal fun sourceUri(uri: Uri): Uri? {
+            val parts = uri.pathSegments
+            if (parts.size == 3 && parts[0] == FOLDER) return Uri.parse(parts[1]).takeIf(ChosenFolders::isFileInTree)
             val (kind, volume, id) = sharedMediaPath(uri.pathSegments) ?: return null
             val collection = when (kind) {
                 MediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(volume)
@@ -101,6 +110,10 @@ class SharedMediaProvider : ContentProvider() {
         }
 
         internal fun uriFor(context: Context, file: MediaStoreSaver.Saved): Uri {
+            if (ChosenFolders.isChosen(file.uri)) {
+                return Uri.Builder().scheme("content").authority("${context.packageName}.sharedmedia")
+                    .appendPath(FOLDER).appendPath(file.uri.toString()).appendPath(file.displayName).build()
+            }
             val volume = file.uri.pathSegments.firstOrNull() ?: MediaStore.VOLUME_EXTERNAL_PRIMARY
             return Uri.Builder().scheme("content").authority("${context.packageName}.sharedmedia")
                 .appendPath(if (file.kind == MediaKind.AUDIO) "audio" else "video")

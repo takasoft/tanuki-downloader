@@ -24,9 +24,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.CountDownLatch
 
-/** The settings page: every setting on it, folder edits that aren't saved yet, and links that arrive while it is open. */
+/** The settings page: every setting on it, the folders of older versions, and links that arrive while it is open. */
 @RunWith(AndroidJUnit4::class)
 class SettingsJourneyTest : Journey() {
     private val settings = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
@@ -46,25 +47,14 @@ class SettingsJourneyTest : Journey() {
         click("Start on Wi-Fi")
         assertTrue(isOn("3"))
         click("2")
-        ui.scrollTo("Music subfolder")
-        ui.enterText("Music subfolder", " Songs/New ")
-        click("Movies")
-        ui.scrollTo("Movies subfolder")
-        ui.enterText("Movies subfolder", "")
-        assertFalse("folders wait for Save", settings.contains("audio_folder") || settings.contains("video_root"))
-        ui.clickAfterScrolling("Save")
-        ui.waitFor("the folders to be saved") { Unit.takeIf { settings.contains("audio_folder") } }
         assertEquals(mapOf("preview_shared_links" to true, "preview_pasted_links" to false, "preview_search_links" to true, "queue_links" to true,
-            "start_on_wifi" to false, "parallel_downloads" to 2, "audio_folder" to "Songs/New", "video_folder" to "", "video_root" to "MOVIES"),
+            "start_on_wifi" to false, "parallel_downloads" to 2),
             settings.all.toMap())
 
         finishActivities()
         launch()
-        ui.scrollTo("Save to: Movies")
         openSettings()
         for (label in listOf(SHARED, SEARCH, "Add to queue", "2")) assertTrue(label, isOn(label))
-        ui.scrollTo("Music goes to Music/Songs/New, and videos go to Movies.")
-        assertTrue(isOn("Movies"))
         // Back up the page, to the ones that are off.
         closeSettings()
         openSettings()
@@ -83,71 +73,68 @@ class SettingsJourneyTest : Journey() {
         openSettings()
         for ((label, on) in listOf(SHARED to true, PASTED to false, SEARCH to true, "Download now" to false, "Add to queue" to true,
             "Start on Wi-Fi" to false, "2" to true, "3" to false)) assertEquals(label, on, isOn(label))
-        ui.scrollTo("Music goes to Music/TanukiDownloader/Old, and videos go to Movies/TanukiDownloader.")
+        ui.scrollTo("Music/TanukiDownloader/Old")
+        ui.scrollTo("Movies/TanukiDownloader")
         closeSettings()
         assertEquals(before, settings.all.toMap())
     }
 
-    /** A folder name that can't be used says so at its field and can't be saved. Back asks before edits are thrown away. */
+    /**
+     * After the update, new videos go to Movies for everyone who never chose another folder. A video that is already in
+     * Download stays there, still counts as saved, and can be played.
+     */
     @Test
-    fun foldersAreOnlyUsedAfterSaveAndBackAsksFirst() {
+    fun anUpdateMovesOnlyTheDefaultForNewVideos() {
+        val tag = Fixtures.tag()
+        val (old, new) = List(2) { Fixtures.videoId() }
+        val clip = Fixtures.video(context, work, "folders", seconds = 3, title = "Kept $tag")
+        for (id in listOf(old, new)) {
+            created += MediaKind.VIDEO to id
+            server.watchPage(id, "Kept $tag", clip)
+        }
+        val kept = store.save(clip.copyTo(File(work, "Kept $tag [$old].mp4")), MediaKind.VIDEO, relativePath = "Download/TanukiDownloader")
+        // Someone changed the music folder, which saved the old default for videos with it.
+        settings.edit().putString("audio_folder", "Songs").putString("video_folder", "TanukiDownloader").putString("video_root", "DOWNLOAD").commit()
         launch()
-        openSettings()
-        ui.scrollTo("Music subfolder")
-        ui.enterText("Music subfolder", "Bad:Name")
-        ui.scrollTo("Use visible folder names separated by /, for example Albums/Live.")
-        ui.scrollTo("Save")
-        assertFalse(enabled("Save"))
-        ui.pressBack()
-        ui.findLabel("They can't be saved like this, because a folder name isn't valid.")
-        assertFalse(ui.exists("Save"))
-        ui.click("Keep editing")
-        ui.waitUntilGone("Keep editing")
-        ui.findLabel("Bad:Name", editable = true)
+        ui.scrollTo("Save to: Movies/TanukiDownloader")
+        share("https://youtu.be/$old")
+        ui.scrollTo("Already downloaded")
+        ui.scrollTo("Play")
+        assertEquals(listOf(kept.uri), store.findSaved(MediaKind.VIDEO, old).map { it.uri })
+        share("https://youtu.be/$new")
+        assertEquals("Movies/TanukiDownloader", awaitSaved(MediaKind.VIDEO, new).location)
+        assertEquals("Download/TanukiDownloader", store.findSaved(MediaKind.VIDEO, old).single().location)
 
-        // The arrow asks too. A half-typed name is thrown away on request, and the saved one is back.
-        ui.enterText("Music subfolder", "Half")
-        ui.click("Back")
-        ui.findLabel("Save music in Music/Half and videos in Download/TanukiDownloader from now on?")
-        ui.click("Don't save")
-        ui.findLabel(LINK_BOX)
-        assertEquals(emptyMap<String, Any?>(), settings.all.toMap())
         openSettings()
-        ui.scrollTo("Music subfolder")
-        ui.findLabel("TanukiDownloader", editable = true)
-
-        // Undo and Use defaults only fill in the fields.
-        ui.enterText("Music subfolder", "Albums")
-        ui.clickAfterScrolling("Undo changes")
-        ui.waitUntilGone("Undo changes")
-        ui.enterText("Music subfolder", "Albums/Live")
-        ui.click("Back")
-        ui.click("Save")
-        ui.findLabel(LINK_BOX)
-        ui.select("Audio (M4A)")
-        ui.scrollTo("Save to: Music/Albums/Live")
-        openSettings()
-        ui.clickAfterScrolling("Use defaults")
-        ui.findLabel("These folders aren't used until you tap Save.")
-        assertEquals("Albums/Live", settings.getString("audio_folder", null))
-        ui.clickAfterScrolling("Save")
-        ui.waitUntilGone("Undo changes")
-        assertEquals("TanukiDownloader", settings.getString("audio_folder", null))
-        // Nothing would be lost now, so Back leaves at once.
-        ui.pressBack()
-        ui.findLabel(LINK_BOX)
+        ui.scrollTo("Music/Songs")
+        ui.scrollTo("Movies/TanukiDownloader")
     }
 
-    /** Turning the phone keeps the page and what is typed on it, and an update of yt-dlp goes on and says how it ended. */
+    /** A folder that was chosen on purpose stays after the update, and there is a way back to the default. */
     @Test
-    fun rotationKeepsThePageItsEditsAndTheUpdate() {
+    fun aChosenFolderOfAnOlderVersionStaysUntilTheDefaultIsPicked() {
+        settings.edit().putString("audio_folder", "TanukiDownloader").putString("video_folder", "Clips").putString("video_root", "DOWNLOAD").commit()
+        launch()
+        ui.scrollTo("Save to: Download/Clips")
+        openSettings()
+        ui.scrollTo("Download/Clips")
+        ui.clickAfterScrolling("Use default folder")
+        ui.scrollTo("Movies/TanukiDownloader")
+        ui.waitUntilGone("Use default folder")
+        assertEquals(mapOf("audio_folder" to "TanukiDownloader", "save_folder_video" to "Movies/TanukiDownloader"), settings.all.toMap())
+        finishActivities()
+        launch()
+        ui.scrollTo("Save to: Movies/TanukiDownloader")
+    }
+
+    /** Turning the phone keeps the page, and an update of yt-dlp goes on and says how it ended. */
+    @Test
+    fun rotationKeepsThePageAndTheUpdate() {
         val finish = CountDownLatch(1)
         TestHooks.ytDlpUpdate = { finish.await(); YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE }
         try {
             launch()
             openSettings()
-            ui.scrollTo("Music subfolder")
-            ui.enterText("Music subfolder", "Typed/Hal")
             ui.clickAfterScrolling("Update yt-dlp now")
             ui.findLabel("Updating yt-dlp…")
             assertFalse(enabled("Updating yt-dlp…"))
@@ -163,9 +150,6 @@ class SettingsJourneyTest : Journey() {
             ui.scrollTo("Could not update yt-dlp. Check your connection and try again.")
             assertFalse(ui.exists("yt-dlp is up to date."))
             ui.click("Back")
-            ui.findLabel("Save music in Music/Typed/Hal and videos in Download/TanukiDownloader from now on?")
-            turned { ui.findLabel("Save music in Music/Typed/Hal and videos in Download/TanukiDownloader from now on?") }
-            ui.click("Don't save")
             ui.findLabel(LINK_BOX)
         } finally {
             finish.countDown()
@@ -175,7 +159,7 @@ class SettingsJourneyTest : Journey() {
 
     /**
      * A shared link does the same as without the page and comes on screen: a video's queue entry, a preview, and a
-     * playlist's page. Folder edits that weren't saved are not used for it, and are still there afterwards.
+     * playlist's page.
      */
     @Test
     fun aLinkSharedWhileThePageIsOpenIsShown() {
@@ -186,19 +170,12 @@ class SettingsJourneyTest : Journey() {
         launch()
         ui.select("Audio (M4A)")
         openSettings()
-        ui.scrollTo("Music subfolder")
-        ui.enterText("Music subfolder", "Not Saved")
         share("https://youtu.be/$id")
         ui.waitFor("the shared link's entry on screen") {
             Unit.takeIf { ui.nodes().any { it.isVisibleToUser && it.text?.startsWith("youtube.com") == true } }
         }
         assertEquals("Music/TanukiDownloader", awaitSaved(MediaKind.AUDIO, id).location)
 
-        openSettings()
-        ui.scrollTo("Not Saved")
-        ui.clickAfterScrolling("Undo changes")
-        ui.waitUntilGone("Undo changes")
-        closeSettings()
         openSettings()
         click(SHARED)
         val previewed = Fixtures.videoId()

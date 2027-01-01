@@ -14,7 +14,7 @@ class DownloadHistoryTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val options = DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, overwrite = true,
-        relativePath = "Music/TanukiDownloader", playlistTitle = "Morning mix")
+        folder = SaveFolder("Music/TanukiDownloader"), playlistTitle = "Morning mix")
     private val sources = listOf(DownloadSource("https://youtu.be/aaaaaaaaaaa", "First", "Someone", "Album", position = 1),
         DownloadSource("https://youtu.be/bbbbbbbbbbb", null, position = 3))
     private val done = DownloadRecord(
@@ -42,6 +42,17 @@ class DownloadHistoryTest {
         val json = JSONObject(DownloadHistory.encode(records))
         assertEquals(DownloadHistory.VERSION, json.getInt("version"))
         assertEquals(3, json.getJSONArray("items").length())
+    }
+
+    /** What a chosen folder adds is kept, and entries of older versions, which have none of it, mean the same as before. */
+    @Test fun chosenFoldersAreKept() {
+        val tree = "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AClips"
+        val chosen = done.copy(request = DownloadRequest(sources, options.copy(folder = SaveFolder("SD_CARD:Clips", tree))),
+            file = done.file!!.copy(uri = "$tree/document/1A2B-3C4D%3AClips%2FFirst%20%5Baaaaaaaaaaa%5D.m4a", location = "SD_CARD:Clips", own = false),
+            folderProblem = FolderProblem.FULL)
+        assertEquals(listOf(chosen), DownloadHistory.decode(DownloadHistory.encode(listOf(chosen))))
+        val plain = DownloadHistory.encode(listOf(done))
+        for (name in listOf("tree", "own", "folderProblem")) assertFalse(name, "\"$name\"" in plain)
     }
 
     /** The saved songs that only get a playlist's name are kept with the entry, also when nothing downloads. */

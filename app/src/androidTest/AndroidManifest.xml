@@ -2,9 +2,14 @@
 <!--
   Two stand-in players in the test APK, so the device tests can check what another app gets from Play
   and Share. They run in their own process and as another app, with none of Tanuki Downloader's
-  access. Phone APKs never contain them.
+  access. FolderGrant stands in for Android's folder picker, which the small emulator image doesn't have.
+  Phone APKs never contain any of them.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="io.takasoft.tanukidownloader.FolderGrant"
+        android:targetPackage="com.android.externalstorage" />
+
     <application>
         <activity
             android:name="io.takasoft.tanukidownloader.StandInPlayer"
