@@ -176,14 +176,16 @@ abstract class Journey {
      */
     protected fun pickPlayer(label: String, button: String) {
         fun listed(name: String) = ui.nodes().firstOrNull { it.text?.toString() == name }
+        // Android 10 shows these in capitals.
+        fun answer(name: String) = ui.nodes().firstNotNullOfOrNull { node -> node.text?.toString()?.takeIf { it.equals(ui.systemText(name), ignoreCase = true) } }
         ui.waitFor("Android to ask which player to use") {
-            Unit.takeIf { ANSWERS.values.all { ui.exists(ui.systemText(it)) } && PLAYERS.any { listed(it) != null } }
+            Unit.takeIf { ANSWERS.values.all { answer(it) != null } && PLAYERS.any { listed(it) != null } }
         }
         listed(label)?.let { node ->
             val entry = generateSequence(node) { it.parent }.first { it.isClickable }
             assertTrue("Could not choose $label", entry.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         }
-        ui.click(ui.systemText(ANSWERS.getValue(button)))
+        ui.click(checkNotNull(answer(ANSWERS.getValue(button))))
     }
 
     /** Checks what the stand-in player reported about [saved], then goes back to the app. */

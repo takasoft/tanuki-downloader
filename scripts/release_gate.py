@@ -625,11 +625,11 @@ class Gate:
     def folder_save(self) -> None:
         """What is left of a save into a folder from Android's picker, after the app was killed during it."""
         test = "KilledFolderSaveTest"
-        if self.device.is_emulator:
-            self.killed(test, "killedFolderSave")
-        else:
+        if "No activity found" in self.device.shell("cmd package resolve-activity --brief -a android.intent.action.OPEN_DOCUMENT_TREE"):
             self.results.append(Result(f"{test}#anUnfinishedFileIsRemovedAfterTheAppWasKilled", "skipped", 0,
-                                       "it needs root to open a folder, which only emulators have"))
+                                       "The device has no folder picker, see CONTRIBUTING.md"))
+        else:
+            self.killed(test, "killedFolderSave")
 
     def wifi_start(self) -> None:
         """Wi-Fi starts a waiting download after the app was killed, also after a restart and after metered Wi-Fi."""

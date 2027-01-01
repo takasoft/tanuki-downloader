@@ -52,7 +52,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
   drives the UI. `OtherSitesJourneyTest.kt` has the other sites. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
-  other app that Play and Share are tested with. `FolderAccess.kt` opens folders like the picker, which the gate's emulator doesn't have. `FakeReleases.kt` has made-up releases for the update tests.
+  other app that Play and Share are tested with. `FolderAccess.kt` opens folders with
+  Android's real picker, which the gate's small emulator image doesn't have. `FakeReleases.kt` has made-up releases for the update tests.
 
 ## Rules
 

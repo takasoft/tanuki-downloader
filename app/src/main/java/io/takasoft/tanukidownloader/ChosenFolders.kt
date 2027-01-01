@@ -134,6 +134,8 @@ internal class ChosenFolders(private val context: Context) {
         writing += unfinished
         var target: Uri? = null
         try {
+            // Android can still allow it for a moment after the lasting access is gone, but the file would be lost to the app then.
+            if (tree !in trees()) throw IOException("The app has no lasting access to the chosen folder")
             val part = create(tree, unfinished)
             target = part
             write(file, part)

@@ -90,7 +90,7 @@ class SettingsJourneyTest : Journey() {
         val clip = Fixtures.video(context, work, "folders", seconds = 3, title = "Kept $tag")
         for (id in listOf(old, new)) {
             created += MediaKind.VIDEO to id
-            server.watchPage(id, "Kept $tag", clip)
+            server.watchPage(id, "Kept $tag", clip, height = 360)
         }
         val kept = store.save(clip.copyTo(File(work, "Kept $tag [$old].mp4")), MediaKind.VIDEO, relativePath = "Download/TanukiDownloader")
         // Someone changed the music folder, which saved the old default for videos with it.

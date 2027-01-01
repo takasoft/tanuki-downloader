@@ -2,6 +2,7 @@ package io.takasoft.tanukidownloader
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,7 +18,7 @@ import java.io.File
  * Really kills the app while it copies a song into a chosen folder, then checks that opening the app deletes the
  * unfinished file and nothing else. The steps are separate instrumentation calls, chosen with the `killedFolderSave`
  * argument: `kill` ends in a crash report because the process dies, and `verify` must pass after it. The release gate
- * runs both on emulators. Without the argument the test is skipped.
+ * runs both on devices with a folder picker. Without the argument the test is skipped.
  */
 @SeparateRun
 @RunWith(AndroidJUnit4::class)
@@ -25,7 +26,7 @@ class KilledFolderSaveTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val ui = UiDriver(instrumentation)
-    private val access = FolderAccess(ui, context.packageName, instrumentation.context.packageName)
+    private val access = FolderAccess(instrumentation, ui)
     private val work = File(context.filesDir, "killed-folder-save")
     private val notes = context.getSharedPreferences("killed-folder-save-test", Context.MODE_PRIVATE)
 
@@ -45,9 +46,11 @@ class KilledFolderSaveTest {
     private fun kill() {
         val name = "TanukiTest-${Fixtures.tag()}"
         check(notes.edit().putString("folder", name).commit())
-        val tree = access.tree("primary:$name")
         access.make("/sdcard/$name")
-        access.grant(tree)
+        open()
+        var picked: Uri? = null
+        access.pick("primary:$name") { _, tree -> picked = tree }
+        val tree = ui.waitFor("the picked folder") { picked }
         val folder = checkNotNull(ChosenFolders(context).choose(tree, MediaKind.AUDIO))
         Fixtures.initFfmpeg(context)
         work.mkdirs()
@@ -70,7 +73,7 @@ class KilledFolderSaveTest {
             assertEquals("the kill should have left an unfinished file", 1, before.count(ChosenFolders.UNFINISHED::matches))
             assertEquals(before.toString(), 2, before.size)
             // Only the app's normal start cleans up. Nothing here calls it.
-            val screen = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val screen = open()
             val left = ui.waitFor("the unfinished file to be removed") { access.names(path).takeIf { it.size == 1 } }
             assertTrue(left.toString(), left.single().startsWith("Complete ["))
             instrumentation.runOnMainSync { screen.finish() }
@@ -82,4 +85,6 @@ class KilledFolderSaveTest {
             work.deleteRecursively()
         }
     }
+
+    private fun open() = instrumentation.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
