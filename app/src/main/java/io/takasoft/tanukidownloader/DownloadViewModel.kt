@@ -561,8 +561,8 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
                 }
                 updatePreview(id) { it.copy(savedKinds = saved) }
             }
-            if (site == null) launch {
-                // The quick first look. Without an answer, yt-dlp still fills everything in.
+            launch {
+                // The quick first look, where the site has one. yt-dlp fills in whatever is missing.
                 fetchOembed(url, base)?.let { details -> updatePreview(id) { LinkPreviews.merge(it, details, preferNew = false) } }
             }
             try {

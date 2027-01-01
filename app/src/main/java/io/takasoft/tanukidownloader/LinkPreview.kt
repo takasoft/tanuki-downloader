@@ -21,8 +21,8 @@ import java.net.URLEncoder
  *
  * It fills in two steps. YouTube's oEmbed answer gives the title and channel in well under a second,
  * and the thumbnail comes straight from YouTube's image server. yt-dlp then adds the length, upload
- * date, and description, which takes a few seconds on a phone. Download works at every step. For another
- * [site], everything comes from yt-dlp.
+ * date, and description, which takes a few seconds on a phone. Download works at every step. A few other
+ * sites have oEmbed too, see [LinkPreviews.oembedUrl]. For the rest, everything comes from yt-dlp.
  */
 data class LinkPreview(
     /** The link that downloads. For YouTube, it is the canonical watch link. */
@@ -69,9 +69,31 @@ internal object LinkPreviews {
     private const val YOUTUBE = "https://www.youtube.com"
     private const val THUMBNAILS = "https://i.ytimg.com"
 
-    /** YouTube's oEmbed address for [watchUrl]. [base] replaces `https://www.youtube.com` in tests. */
-    fun oembedUrl(watchUrl: String, base: String? = null): String =
-        "${base ?: YOUTUBE}/oembed?format=json&url=${URLEncoder.encode(watchUrl, "UTF-8")}"
+    /**
+     * Sites that answered with a title and a picture when this list was made, and that yt-dlp can read. A link can be
+     * private, so it only ever goes to an address of its own site, never to a service that answers for many.
+     */
+    private val OEMBED = mapOf(
+        "vimeo.com" to "https://vimeo.com/api/oembed.json",
+        "soundcloud.com" to "https://soundcloud.com/oembed",
+        "dailymotion.com" to "https://www.dailymotion.com/services/oembed",
+        "dai.ly" to "https://www.dailymotion.com/services/oembed",
+        "streamable.com" to "https://api.streamable.com/oembed.json",
+        "ted.com" to "https://www.ted.com/services/v1/oembed.json",
+    )
+
+    /**
+     * Where [link]'s site gives its title and picture quickly, or null when the app knows no such address. In tests,
+     * [base] replaces `https://www.youtube.com`, and the whole address of another site, as `/oembed/<site>`.
+     */
+    fun oembedUrl(link: String, base: String? = null): String? {
+        val host = LinkParser.host(link) ?: return null
+        val address = if (LinkParser.site(link) == null) "${base ?: YOUTUBE}/oembed" else {
+            val known = OEMBED.entries.firstOrNull { host == it.key || host.endsWith(".${it.key}") } ?: return null
+            if (base == null) known.value else "$base/oembed/${known.key}"
+        }
+        return "$address?format=json&url=${URLEncoder.encode(link, "UTF-8")}"
+    }
 
     /**
      * YouTube's standard 480 x 360 thumbnail, which exists for every public video. It is known from the
@@ -88,6 +110,12 @@ internal object LinkPreviews {
             thumbnailUrl = root.text("thumbnail_url"),
         )
     }
+
+    /** The same from another site, which gets no more trust than its pages, see [fromSite]. */
+    fun fromSiteOembed(json: String, base: String? = null): PreviewDetails = fromOembed(json).checked(base)
+
+    private fun PreviewDetails.checked(base: String?) = copy(title = title?.take(MAX_TITLE), channel = channel?.take(MAX_TITLE),
+        description = description?.take(MAX_DESCRIPTION), thumbnailUrl = thumbnailUrl?.takeIf { isPicture(it, base) })
 
     /** Reads `yt-dlp --dump-single-json` for one video. */
     fun fromYtDlp(json: String): PreviewDetails {
@@ -113,11 +141,8 @@ internal object LinkPreviews {
         val video = if (entries == null) root else entries.singleOrNull()
             ?: return PreviewDetails(title = root.text("title")?.take(MAX_TITLE),
                 problem = if (entries.isEmpty()) Problem.NO_VIDEO_ON_PAGE else Problem.SEVERAL_VIDEOS)
-        val found = fromYtDlp(video.toString())
         val extension = video.text("ext")
-        return found.copy(title = found.title?.take(MAX_TITLE), channel = found.channel?.take(MAX_TITLE),
-            description = found.description?.take(MAX_DESCRIPTION),
-            thumbnailUrl = found.thumbnailUrl?.takeIf { isPicture(it, base) }, extension = extension,
+        return fromYtDlp(video.toString()).checked(base).copy(extension = extension,
             problem = when {
                 video.optBoolean("is_live") || video.text("live_status") == "is_live" -> Problem.LIVE
                 else -> extension?.let { OutputFiles.problemWith(it, MediaKind.AUDIO) }
@@ -244,11 +269,15 @@ internal fun InputStream.readUpTo(limit: Int, maxMs: Long = Long.MAX_VALUE): Byt
     return out.toByteArray()
 }
 
-/** Reads YouTube's oEmbed answer for a video. Returns null when it has none, for example for a private video. */
-internal suspend fun fetchOembed(watchUrl: String, base: String?): PreviewDetails? = withContext(Dispatchers.IO) {
+/**
+ * Reads the oEmbed answer for [link]. Returns null when there is none, for example for a private video or a site without
+ * oEmbed. It is only a quick first look, so another site gets little time, and can't send the link on to a third one.
+ */
+internal suspend fun fetchOembed(link: String, base: String?): PreviewDetails? = withContext(Dispatchers.IO) {
     try {
-        val body = Http.getText(LinkPreviews.oembedUrl(watchUrl, base)) ?: return@withContext null
-        LinkPreviews.fromOembed(body)
+        val address = LinkPreviews.oembedUrl(link, base) ?: return@withContext null
+        if (LinkParser.site(link) == null) Http.getText(address)?.let(LinkPreviews::fromOembed)
+        else Http.getText(address, connectMs = 5_000, readMs = 5_000, redirects = false)?.let { LinkPreviews.fromSiteOembed(it, base) }
     } catch (e: IOException) {
         null
     } catch (e: JSONException) {
@@ -261,17 +290,21 @@ internal suspend fun fetchOembed(watchUrl: String, base: String?): PreviewDetail
 internal object Http {
     val USER_AGENT = "TanukiDownloader/${BuildConfig.VERSION_NAME} (https://github.com/takasoft/tanuki-downloader)"
 
-    /** The body of a successful GET, or null for any other answer. */
+    private const val MAX_BYTES = 512 * 1024
+
+    /** The body of a successful GET, up to 512 KB, or null for any other answer. */
     @Throws(IOException::class)
-    fun getText(url: String): String? {
+    fun getText(url: String, connectMs: Int = 10_000, readMs: Int = 15_000, redirects: Boolean = true): String? {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.connectTimeout = connectMs
+            connection.readTimeout = readMs
+            connection.instanceFollowRedirects = redirects
             connection.setRequestProperty("User-Agent", USER_AGENT)
             connection.setRequestProperty("Accept", "application/json")
             if (connection.responseCode !in 200..299) return null
-            return connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            return connection.inputStream.use { it.readUpTo(MAX_BYTES + 1, maxMs = readMs.toLong()) }
+                .takeIf { it.size <= MAX_BYTES }?.toString(Charsets.UTF_8)
         } finally {
             connection.disconnect()
         }

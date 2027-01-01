@@ -134,11 +134,11 @@ fun FixtureServer.qualityPage(context: Context, work: File, id: String, title: S
 }
 
 /**
- * Points the app's YouTube video links at [watchPage]s on this server, and links to the made-up site `videos.example` at
- * the same path here.
+ * Points the app's YouTube video links at [watchPage]s on this server, and links to any other site, such as the made-up
+ * `videos.example`, at the same path here. So no test can reach a real site by mistake.
  */
 fun FixtureServer.redirectVideos() {
-    TestHooks.videoSource = { url -> LinkParser.videoId(url)?.let { this.url("/watch/$it") } ?: url.replace(Regex("^https?://videos\\.example"), this.url("")) }
+    TestHooks.videoSource = { url -> LinkParser.videoId(url)?.let { this.url("/watch/$it") } ?: url.replace(Regex("^https?://(?!127\\.0\\.0\\.1[:/])[^/?#]+"), this.url("")) }
 }
 
 /**

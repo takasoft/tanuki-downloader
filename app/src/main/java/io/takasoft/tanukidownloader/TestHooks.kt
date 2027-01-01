@@ -25,7 +25,7 @@ internal object TestHooks {
     @Volatile var playlistJson: ((playlistUrl: String, limit: Int?) -> String)? = null
 
     /**
-     * Replaces both `https://www.youtube.com` for oEmbed answers (`/oembed`) and `https://i.ytimg.com`
+     * Replaces the servers of oEmbed answers (`/oembed` for YouTube, `/oembed/<site>` for others) and `https://i.ytimg.com`
      * for thumbnails (`/vi/<id>/hqdefault.jpg`) in link previews and audio cover art.
      */
     @Volatile var previewBase: String? = null

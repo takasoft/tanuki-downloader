@@ -125,7 +125,7 @@ object LinkParser {
      */
     internal fun shownSite(text: String): String? {
         val link = links(text).firstOrNull() ?: return null
-        val host = hostAndPort.matchEntire(authority(link).lowercase())?.groupValues?.get(1) ?: return null
+        val host = host(link) ?: return null
         if (youtubePages.matches(host)) return "youtube.com"
         val name = host.replace(sitePrefix, "")
         // The end says whose site it is.
@@ -149,6 +149,9 @@ object LinkParser {
                 link.substringAfter("://").drop(authority.length))
         }
     }
+
+    /** The exact name of the server in [link], without a port. */
+    internal fun host(link: String): String? = hostAndPort.matchEntire(authority(link).lowercase())?.groupValues?.get(1)
 
     private fun uri(link: String): URI? = runCatching { URI(link) }.getOrNull()
 

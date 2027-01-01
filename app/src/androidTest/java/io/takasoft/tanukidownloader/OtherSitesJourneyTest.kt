@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Links to other sites than YouTube, through yt-dlp's real generic extractor. Their pages are on the test's own server,
@@ -188,6 +191,78 @@ class OtherSitesJourneyTest : Journey() {
         assertTrue(store.findSaved(MediaKind.AUDIO, id).isEmpty())
         assertNothingLeftBehind()
     }
+
+    /** A site with oEmbed has its title and picture on screen while yt-dlp is still busy. Then yt-dlp's title wins, and the picture stays. */
+    @Test
+    fun aQuickAnswerShowsBeforeYtDlpIsDone() {
+        val release = CountDownLatch(1)
+        picture("/quick.png")
+        quickAnswer(FixtureServer.Response.json(JSONObject().put("title", "Quick $tag").put("author_name", "Quick maker")
+            .put("thumbnail_url", server.url("/quick.png")).toString()))
+        server.clipPage("/full", "Full $tag", "/clip.mp4", picture = server.url("/slow.png"))
+        server.route("/101") {
+            release.await(60, TimeUnit.SECONDS)
+            FixtureServer.Response.redirect(server.url("/full"))
+        }
+        launch()
+        try {
+            ui.pasteLink("https://vimeo.com/101")
+            ui.findLabel("Quick $tag")
+            ui.findLabel("Quick maker")
+            ui.findLabel("vimeo.com")
+            ui.findLabel("Video thumbnail")
+            assertTrue("yt-dlp is still busy", ui.exists("Loading details…"))
+        } finally {
+            release.countDown()
+        }
+        ui.findLabel("Full $tag", timeoutMs = 60_000)
+        ui.waitUntilGone("Loading details…")
+        assertTrue(ui.exists("Video thumbnail"))
+        val asked = server.requests()
+        assertEquals("https://vimeo.com/101", asked.single { it.path == "/oembed/vimeo.com" }.query["url"])
+        assertTrue("the picture on screen stays", asked.none { it.path == "/slow.png" })
+    }
+
+    /** Without a usable quick answer, yt-dlp fills in the title and the picture, and nobody hears about it. */
+    @Test
+    fun aFailedQuickAnswerIsFilledInByYtDlp() {
+        picture("/page.png")
+        server.serve("/elsewhere", FixtureServer.Response.json("""{"title":"Elsewhere $tag"}"""))
+        val answers = listOf(FixtureServer.Response.text("No", status = 500), FixtureServer.Response.text("<html>"),
+            FixtureServer.Response.redirect(server.url("/elsewhere")), FixtureServer.Response.json("""{"title":"","thumbnail_url":"//videos.example/a.png"}"""))
+        launch()
+        for ((index, answer) in answers.withIndex()) {
+            quickAnswer(answer)
+            server.clipPage("/20$index", "Full $index $tag", "/clip.mp4", picture = server.url("/page.png"))
+            ui.pasteLink("https://vimeo.com/20$index")
+            ui.findLabel("Full $index $tag", timeoutMs = 60_000)
+            ui.findLabel("Video thumbnail")
+            ui.waitUntilGone("Loading details…")
+            assertFalse("$index", ui.exists("Copy error details"))
+            ui.clickAfterScrolling("Cancel")
+            ui.waitUntilGone("Full $index $tag")
+        }
+        val asked = server.requests().map { it.path }
+        assertEquals(answers.size, asked.count { it == "/oembed/vimeo.com" })
+        assertTrue("a link is never sent on", "/elsewhere" !in asked)
+    }
+
+    /** A video that needs an account still has its quick title, with yt-dlp's reason under it. */
+    @Test
+    fun aQuickTitleDoesntHideWhatIsWrong() {
+        quickAnswer(FixtureServer.Response.json("""{"title":"Members $tag"}"""))
+        server.serve("/301", FixtureServer.Response.text("No", status = 401))
+        launch()
+        ui.pasteLink("https://vimeo.com/301")
+        ui.findLabel(context.getString(Problem.NEEDS_ACCOUNT.text), timeoutMs = 60_000)
+        ui.findLabel("Members $tag")
+    }
+
+    /** What Vimeo answers to the app. */
+    private fun quickAnswer(answer: FixtureServer.Response) = server.serve("/oembed/vimeo.com", answer)
+
+    private fun picture(path: String) = server.serve(path, FixtureServer.Response.bytes(
+        Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }.encoded(), "image/png"))
 
     /** Two sites and YouTube can have a video with the same ID. Each is its own video everywhere. */
     @Test

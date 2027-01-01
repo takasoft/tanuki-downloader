@@ -62,7 +62,9 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   video per link. Two sites can have the same ID, so compare `LinkParser.itemId` and never a site's own ID. `LinkParser.shownSite` is only for the screen.
 - Links to other sites can be private. Keep them out of saved files, error details, reports, and logs (`ErrorMessages.redact`,
   `Throwable.forLog`). Messages must not name YouTube when another site can cause them.
-- No automated test may contact a real site. Use the fixture server, or `videos.example`, which `redirectVideos` sends there.
+- No automated test may contact a real site. Use the fixture server. `redirectVideos` sends every other address there, such as `videos.example`.
+- A link only goes to its own site. `LinkPreviews.oembedUrl` has the sites that are asked for a quick title and picture. yt-dlp
+  always runs too, and a failed quick look is never an error.
 - A failed cover art fetch or tag rewrite must never fail the download or lose the original.
 - No player, library, or audio analysis code. No accounts, cookies, analytics, or proprietary
   dependencies. Dependencies only from Google Maven and Maven Central.

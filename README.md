@@ -31,7 +31,8 @@ These were made from generated test media, not real songs or videos.
 - **Links in many ways.** Paste a link, share it from a browser or another app, or type words
   to search YouTube in your browser and bring a link back. Links to other sites need the `https://` or
   `http://` at the front, or they count as words to search.
-- **Link previews.** See the title, thumbnail, and site before you download. Three switches choose
+- **Link previews.** See the title, thumbnail, and site before you download. They come almost at once from
+  YouTube, Vimeo, SoundCloud, Dailymotion, Streamable, and TED, and after a few seconds from other sites. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
   search. Links without a preview start downloading right away. With **Add to queue** chosen under
   **New links** in the settings, they wait instead, like the ones you add with the button below.
@@ -235,12 +236,12 @@ The app contacts these servers, and only for these reasons. With links to YouTub
 | YouTube's media servers | The video and audio files you download |
 | `api.github.com` | The daily look for a new version of the app, and automatic yt-dlp updates, described below |
 | `github.com` and `*.githubusercontent.com` | The files of those updates. The app's own are only downloaded after you tap Update |
-| The site of any other link that you open in the app, and the servers that its page points to | The page, its video or music, and its picture for the preview, the queue, and cover art. The picture is only loaded over HTTPS |
+| The site of any other link that you open in the app, and the servers that its page points to | The page, its video or music, and its picture for the preview, the queue, and cover art. The picture is only loaded over HTTPS. Vimeo, SoundCloud, Dailymotion, Streamable, and TED are also asked for the title and picture through their public oEmbed pages, and get no other site's links |
 
 Search opens `https://www.youtube.com/results?search_query=...` in your browser or in the
 YouTube app, so that request comes from those apps, not from Tanuki Downloader. Preview
 requests identify the app as `TanukiDownloader/<version>`, where the version is the UTC time the
-app was built. So do requests for pictures and the requests to GitHub for the app's own updates. yt-dlp's requests look like a browser's. As with any website, GitHub also sees your IP
+app was built. So do requests for pictures and oEmbed pages, and the requests to GitHub for the app's own updates. yt-dlp's requests look like a browser's. As with any website, GitHub also sees your IP
 address and the time. The app sends nothing else, and no account is involved.
 
 A link to another site can be private, for example one that was made only for you. The app keeps the links in your download
