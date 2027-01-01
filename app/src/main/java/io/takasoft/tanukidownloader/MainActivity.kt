@@ -426,7 +426,7 @@ internal fun DownloaderScreen(
     live: () -> UiState,
     scroll: LazyListState,
     /** Keyboard edits. `composing` is true while the keyboard is still converting part of the text. */
-    onUrlChange: (text: String, composing: Boolean) -> Unit,
+    onUrlChange: (text: String, composing: Boolean, before: LinkInput.Before) -> Unit,
     onSearch: (String) -> Unit,
     onKind: (MediaKind) -> Unit,
     onVideoQuality: (VideoQuality) -> Unit,
@@ -487,7 +487,8 @@ internal fun DownloaderScreen(
                             if (next.composition == null && LinkInput.pressedEnter(linkField.value.text, next.text)) {
                                 primary()
                             } else {
-                                linkField.edit(next, { live().url }) { onUrlChange(it.text, it.composition != null) }
+                                val before = linkField.value.let { LinkInput.Before(it.selection.min, it.selection.max, it.composition != null) }
+                                linkField.edit(next, { live().url }) { onUrlChange(it.text, it.composition != null, before) }
                             }
                         },
                         label = { Text(stringResource(R.string.link_box)) },

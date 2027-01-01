@@ -333,12 +333,12 @@ class DownloadViewModel @JvmOverloads constructor(app: Application, private val 
      * Keyboard edits. A whole link pasted at once is handled right away: a video opens its preview, or does what
      * the "New links" setting says when the "Pasted or typed" preview setting is off, and so do several links. A
      * playlist opens its review. Typing never does anything by itself, and neither does text the keyboard is still
-     * [composing], such as romaji on its way to kana.
+     * [composing], such as romaji on its way to kana. [before] is the box as the edit found it.
      */
-    fun editUrl(text: String, composing: Boolean = false) {
-        val before = _state.value.url
+    internal fun editUrl(text: String, composing: Boolean = false, before: LinkInput.Before = LinkInput.Before()) {
+        val old = _state.value.url
         setUrl(text)
-        if (!composing && LinkInput.pastedLink(before, text)) openLink(_state.value.previewPasted, wait = _state.value.queueLinks)
+        if (!composing && LinkInput.pastedLink(old, text, before)) openLink(_state.value.previewPasted, wait = _state.value.queueLinks)
     }
 
     /**

@@ -43,13 +43,46 @@ internal object LinkInput {
     /** A single Enter keystroke. The link box is multi-line, so some keyboards send Enter as a newline. */
     fun pressedEnter(old: String, new: String): Boolean = new.length == old.length + 1 && inserted(old, new) == "\n"
 
+    /** The box right before an edit: the selected part of its text, if any, and whether the keyboard was still composing. */
+    data class Before(val selectionStart: Int = 0, val selectionEnd: Int = 0, val composing: Boolean = false)
+
     /**
      * True when the change from [old] to [new] pasted at least one complete link that [LinkParser] accepts.
      * Single-character edits and keyboard suggestions that only finish part of a link don't count.
+     *
+     * A link that replaces another one counts too. Two links often start the same way, so what [inserted] finds can be
+     * less than a link. With a selection, the pasted text is known exactly. Without one, for example when a keyboard only
+     * changes the part that differs, see [replacedLink].
      */
-    fun pastedLink(old: String, new: String): Boolean {
-        val added = inserted(old, new) ?: return false
-        if (added.length < 2) return false
-        return LinkParser.links(added).any { LinkParser.parse(it) is LinkResult.Valid }
+    fun pastedLink(old: String, new: String, before: Before = Before()): Boolean {
+        val added = inserted(old, new) ?: ""
+        if (added.length >= 2 && hasLink(added)) return true
+        val pasted = replacement(old, new, before)
+        return if (pasted != null) pasted.length >= 2 && hasLink(pasted) else !before.composing && replacedLink(old, new, added)
     }
+
+    private fun hasLink(text: String) = LinkParser.links(text).any { LinkParser.parse(it) is LinkResult.Valid }
+
+    /** What took the place of the selected text, or null when nothing was selected or something else changed. */
+    private fun replacement(old: String, new: String, before: Before): String? {
+        val (start, end) = before
+        if (start !in 0 until end || end > old.length) return null
+        val rest = old.length - end
+        if (new.length < start + rest || !new.startsWith(old.take(start)) || !new.endsWith(old.drop(end))) return null
+        return new.substring(start, new.length - rest)
+    }
+
+    /**
+     * Whether a link became another one in one edit that put [added] in place of something. An autocorrection, or taking
+     * one back, also changes a few letters at once, so a small change is not enough.
+     */
+    private fun replacedLink(old: String, new: String, added: String): Boolean {
+        val removed = old.length - (new.length - added.length)
+        if (added.length < 2 || removed < 1 || maxOf(added.length, removed) < REPLACED_PART) return false
+        val earlier = LinkParser.links(old)
+        return earlier.isNotEmpty() && LinkParser.links(new).any { it !in earlier && LinkParser.parse(it) is LinkResult.Valid }
+    }
+
+    /** More letters than a correction usually changes. */
+    private const val REPLACED_PART = 5
 }

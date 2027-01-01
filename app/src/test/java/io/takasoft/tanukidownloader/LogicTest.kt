@@ -325,6 +325,53 @@ class LogicTest {
         assertTrue("a pasted multi-line list is not Enter", !LinkInput.pressedEnter("", "$link\n"))
     }
 
+    private val linkPairs = listOf(
+        "https://youtu.be/dQw4w9WgXcQ" to "https://youtu.be/2MHsDNV9lgY",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ" to "https://www.youtube.com/playlist?list=PL1",
+        "https://videos.example/clips/holiday" to "https://videos.example/clips/evening",
+        "https://one.example/a" to "https://two.example/b",
+    )
+
+    /** Select all and paste: the whole text is known to be replaced, however alike the links are. */
+    @Test fun aLinkPastedOverAnotherOneCounts() {
+        val alike = listOf("https://videos.example/101" to "https://videos.example/102", "https://videos.example/1" to "https://videos.example/123",
+            "https://videos.example/123" to "https://videos.example/1")
+        for ((old, new) in linkPairs + alike) {
+            assertTrue(new, LinkInput.pastedLink(old, new, LinkInput.Before(0, old.length)))
+            // Only the link in a longer text is selected.
+            assertTrue(new, LinkInput.pastedLink("See $old now", "See $new now", LinkInput.Before(4, 4 + old.length)))
+        }
+    }
+
+    /** Some keyboards leave what both links share and only replace the rest, without a selection. */
+    @Test fun aKeyboardThatInsertsOnlyTheDifferingPartCounts() {
+        for ((old, new) in linkPairs) {
+            assertTrue(new, LinkInput.pastedLink(old, new))
+            assertTrue(new, LinkInput.pastedLink("See $old now", "See $new now", LinkInput.Before(7, 7)))
+        }
+    }
+
+    @Test fun editingALinkOpensNothing() {
+        val link = "https://videos.example/clips/holiday"
+        fun edit(new: String, before: LinkInput.Before = LinkInput.Before(), old: String = link) = LinkInput.pastedLink(old, new, before)
+        // One character: added, replaced, deleted, and typed over a selection.
+        assertFalse(edit("${link}s"))
+        assertFalse(edit(link.replace("holiday", "holidaz")))
+        assertFalse(edit(link.dropLast(1)))
+        assertFalse(edit("h", LinkInput.Before(0, link.length)))
+        assertFalse(edit(link.replace("holiday", "x"), LinkInput.Before(link.length - 7, link.length)))
+        // A word, a part of the link, or nothing in place of the selection.
+        assertFalse(edit(link.replace("holiday", "evening"), LinkInput.Before(link.length - 7, link.length)))
+        assertFalse(edit("lofi piano", LinkInput.Before(0, link.length)))
+        assertFalse(edit(link.removeSuffix("/holiday"), LinkInput.Before(link.length - 8, link.length)))
+        // An autocorrection ends a composition, and taking it back changes a few letters without one.
+        assertFalse(edit("https://videos.example/evening ", LinkInput.Before(composing = true), old = "https://videos.example/holiday"))
+        assertFalse(edit("https://videos.example/teh", old = "https://videos.example/the "))
+        // Only finishing a link, and words that aren't one.
+        assertFalse(edit("https://youtu.be/dQw4w9WgXcQ", old = "https://youtu.be/dQw4"))
+        assertFalse(edit("lofi evening songs", old = "lofi holiday songs"))
+    }
+
     @Test fun parallelSlotsStartWorkInArrivalOrderAndCanBeResized() = runBlocking {
         val queue = DownloadQueue(this, slots = 3)
         val started = mutableListOf<String>()
