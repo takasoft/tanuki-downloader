@@ -46,6 +46,8 @@ internal class SavedFiles(private val context: Context) {
     @Throws(IOException::class)
     fun findSaved(kind: MediaKind, itemId: String): List<MediaStoreSaver.Saved> =
         (chosen.findSaved(kind, itemId) + shared.findSaved(kind, itemId)).sortedByDescending { it.own }
+            // MediaStore also lists the app's songs in a folder that was picked for videos, and the other way around.
+            .distinctBy { it.location to it.displayName }
 
     /** One saved file of [kind] for each video ID. */
     @Throws(IOException::class)

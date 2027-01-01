@@ -197,7 +197,11 @@ internal class Downloads private constructor(private val app: Application) {
         val now = withContext(Dispatchers.IO) { ChosenFolders(app).available() }
         if (now == folders) return@launch
         folders = now
-        withContext(Dispatchers.IO) { ChosenFolders(app).removeUnfinished() }
+        withContext(Dispatchers.IO) {
+            ChosenFolders(app).removeUnfinished()
+            // A tag change may have been cut off when the card was taken out.
+            SavedFileRewriter(app).recover()
+        }
         checkSavedFiles(items.value.filter { it.finished })
     }
 
@@ -712,6 +716,9 @@ internal class Downloads private constructor(private val app: Application) {
             } catch (e: SecurityException) {
                 true
             } catch (e: IOException) {
+                false
+            } catch (e: RuntimeException) {
+                // Android's answer for a file that is gone from a chosen folder.
                 false
             }
         }

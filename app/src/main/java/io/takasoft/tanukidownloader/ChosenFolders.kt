@@ -19,6 +19,7 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Saves and finds files in folders that the user opened in Android's folder picker, on the phone, an SD card, or a USB
@@ -48,8 +49,13 @@ internal class ChosenFolders(private val context: Context) {
                 // MediaStore finds no videos or songs in a folder that hides them.
                 if (storage == Storage.PHONE && SaveFolders.isShared(onPhone, kind) && !hides(tree)) SaveFolder(onPhone)
                 else {
+                    val known = tree in trees()
                     resolver.takePersistableUriPermission(tree, READ_WRITE)
-                    SaveFolder(storage.location(onPhone), tree.toString()).takeIf { canCreateIn(tree) }
+                    if (usable(tree)) SaveFolder(storage.location(onPhone), tree.toString())
+                    else {
+                        if (!known) resolver.releasePersistableUriPermission(tree, READ_WRITE)
+                        null
+                    }
                 }
             }
             DOWNLOADS -> downloadsPath(tree)?.takeIf { SaveFolders.isShared(it, kind) && !hides(tree) }?.let { SaveFolder(it) }
@@ -138,9 +144,9 @@ internal class ChosenFolders(private val context: Context) {
             val entry = entry(saved) ?: throw IOException("The saved file is not there")
             if (entry.size != file.length()) throw IOException("The saved file has ${entry.size} bytes instead of ${file.length()}")
             ownFiles.add(saved)
-            forgetList(tree)
+            listChanged()
             Log.i(TAG, "saved $unfinished")
-            return details(entry, kind, folder.location)
+            return details(entry, kind)
         } catch (e: Exception) {
             target?.let(::deleteQuietly)
             throw if (e is IOException) e else IOException(e.message, e)
@@ -218,14 +224,17 @@ internal class ChosenFolders(private val context: Context) {
     fun locate(saved: MediaStoreSaver.Saved): MediaStoreSaver.Saved? =
         entry(saved.uri)?.takeIf { it.name == saved.displayName }?.let { saved.copy(sizeBytes = it.size) }
 
-    /** A file with the name and kind of [saved] in any chosen folder, for example because the user moved it there. */
+    /**
+     * A file with the name and kind of [saved] in any chosen folder, for example because the user moved it there. The same
+     * name doesn't make it the app's own.
+     */
     fun sameName(saved: MediaStoreSaver.Saved): MediaStoreSaver.Saved? = entries(saved.kind).firstOrNull { it.name == saved.displayName }
-        ?.let { saved.copy(uri = it.uri, location = locationOf(it.uri), sizeBytes = it.size) }
+        ?.let { saved.copy(uri = it.uri, location = it.location, sizeBytes = it.size, own = ownFiles.has(it.uri)) }
 
-    /** The name of the file at [uri], or null when it is gone. Throws while that can't be known, because its folder isn't available. */
+    /** The name of the file at [uri], or null when it is gone for sure. Throws while that can't be known, for example without its SD card. */
     @Throws(IOException::class)
     fun nameOf(uri: Uri): String? = entry(uri)?.name
-        ?: if (isAvailable(uri)) null else throw IOException("The folder of the saved file isn't available")
+        ?: if (resolver.isGone(uri)) null else throw IOException("The folder of the saved file isn't available")
 
     /** Whether the folder of the file at [uri] can be used right now. */
     fun isAvailable(uri: Uri): Boolean = usable(treeOf(uri))
@@ -233,10 +242,12 @@ internal class ChosenFolders(private val context: Context) {
     /** Lets the files of a restored download list count as this app's own again. */
     fun remember(files: List<MediaStoreSaver.Saved>) = ownFiles.add(*files.filter { it.own && isChosen(it.uri) }.map { it.uri }.toTypedArray())
 
-    private class Entry(val uri: Uri, val name: String, val type: String, val size: Long, val changed: Long)
+    private class Entry(val uri: Uri, val location: String, val name: String, val type: String, val size: Long, val changed: Long)
 
     private fun entries(kind: MediaKind): List<Entry> = trees().flatMap { list(it).orEmpty() }
         .filter { !it.name.startsWith('.') && OutputFiles.kindOf(it.name, it.type) == kind }.sortedByDescending { it.changed }
+        // The picker has two addresses for folders in Documents.
+        .distinctBy { it.location to it.name }
 
     /**
      * The files in [tree], or null when it isn't available. A playlist asks once per song, and a folder can have
@@ -244,39 +255,40 @@ internal class ChosenFolders(private val context: Context) {
      */
     private fun list(tree: Uri): List<Entry>? {
         val now = SystemClock.elapsedRealtime()
+        val changes = changed.get()
         lists[tree]?.let { (read, files) -> if (now - read < LIST_MS) return files }
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val files = try {
-            query(children, *COLUMNS) { row -> entry(DocumentsContract.buildDocumentUriUsingTree(tree, row.getString(0)), row) }
+            val location = locationOf(tree)
+            query(children, *COLUMNS) { row -> entry(DocumentsContract.buildDocumentUriUsingTree(tree, row.getString(0)), location, row) }
         } catch (e: RuntimeException) {
             Log.i(TAG, "a chosen folder can't be read: ${e.message}")
             null
         } ?: return null
-        lists[tree] = now to files
+        // A file that was saved or deleted while this was read may be missing in it, or still there.
+        if (changes == changed.get()) lists[tree] = now to files
         return files
     }
 
-    private fun forgetList(tree: Uri) = lists.remove(tree)
-
     private fun entry(uri: Uri): Entry? = try {
-        query(uri, *COLUMNS) { entry(uri, it) }?.firstOrNull()
+        query(uri, *COLUMNS) { entry(uri, locationOf(uri), it) }?.firstOrNull()
     } catch (e: RuntimeException) {
         // Android's answer for a file that is gone is often an exception.
         Log.i(TAG, "a file in a chosen folder can't be read: ${e.message}")
         null
     }
 
-    private fun entry(uri: Uri, row: Cursor) = Entry(uri, row.getString(1).orEmpty(), row.getString(2).orEmpty(), row.getLong(3), row.getLong(4))
+    private fun entry(uri: Uri, location: String, row: Cursor) = Entry(uri, location, row.getString(1).orEmpty(), row.getString(2).orEmpty(), row.getLong(3), row.getLong(4))
 
     private fun <T> query(uri: Uri, vararg columns: String, read: (Cursor) -> T): List<T>? =
         resolver.query(uri, columns, null, null, null)?.use { rows -> buildList { while (rows.moveToNext()) add(read(rows)) } }
 
-    private fun saved(file: Entry, kind: MediaKind, location: String = locationOf(file.uri)) = MediaStoreSaver.Saved(file.uri, file.name,
-        OutputFiles.mimeTypeFor(File(file.name)) ?: file.type, location, kind, sizeBytes = file.size.takeIf { it > 0 }, own = ownFiles.has(file.uri))
+    private fun saved(file: Entry, kind: MediaKind) = MediaStoreSaver.Saved(file.uri, file.name,
+        OutputFiles.mimeTypeFor(File(file.name)) ?: file.type, file.location, kind, sizeBytes = file.size.takeIf { it > 0 }, own = ownFiles.has(file.uri))
 
     /** [file] with its tags, length, and resolution, which MediaStore would know for the app's other files. */
-    private fun details(file: Entry, kind: MediaKind, location: String = locationOf(file.uri)): MediaStoreSaver.Saved {
-        val plain = saved(file, kind, location).copy(title = file.name.substringBeforeLast('.'))
+    private fun details(file: Entry, kind: MediaKind): MediaStoreSaver.Saved {
+        val plain = saved(file, kind).copy(title = file.name.substringBeforeLast('.'))
         val media = MediaMetadataRetriever()
         return try {
             media.setDataSource(context, file.uri)
@@ -303,8 +315,9 @@ internal class ChosenFolders(private val context: Context) {
 
     private fun treeOf(file: Uri): Uri = DocumentsContract.buildTreeDocumentUri(file.authority, DocumentsContract.getTreeDocumentId(file))
 
-    private fun locationOf(file: Uri): String {
-        val (root, path) = split(DocumentsContract.getTreeDocumentId(file))
+    /** The location of a folder or of a file in it. */
+    private fun locationOf(uri: Uri): String {
+        val (root, path) = split(DocumentsContract.getTreeDocumentId(uri))
         return storageOf(root).location(if (root == DOCUMENTS) listOf("Documents", path).filter { it.isNotEmpty() }.joinToString("/") else path)
     }
 
@@ -344,6 +357,7 @@ internal class ChosenFolders(private val context: Context) {
         /** The unfinished files of saves that are running in this process. */
         private val writing: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val renaming = Any()
+        private val changed = AtomicInteger()
         private val lists = ConcurrentHashMap<Uri, Pair<Long, List<Entry>>>()
 
         /** Whether [uri] is a file in a chosen folder, and not one of MediaStore's. */
@@ -352,7 +366,10 @@ internal class ChosenFolders(private val context: Context) {
         /** Whether [uri] is a file in a folder that was opened in the picker. */
         fun isFileInTree(uri: Uri): Boolean = isChosen(uri) && uri.pathSegments.let { it.size == 4 && it[0] == "tree" && it[2] == "document" }
 
-        fun listChanged() = lists.clear()
+        fun listChanged() {
+            changed.incrementAndGet()
+            lists.clear()
+        }
 
         /** The storage and the path in an ID such as `primary:Movies/Clips`. */
         internal fun split(id: String): Pair<String, String> = id.substringBefore(':') to id.substringAfter(':', "").trim('/')
@@ -391,6 +408,10 @@ internal class OwnFiles(private val file: File) {
             file.readLines().filter { it.isNotEmpty() }.toSet()
         } catch (e: FileNotFoundException) {
             emptySet()
+        } catch (e: IOException) {
+            // Not being sure means leaving the files alone.
+            Log.w("OwnFiles", "could not read the list of own files", e)
+            return emptySet()
         }
         known = file.path to files
         return files
@@ -413,7 +434,28 @@ internal fun ContentResolver.deleteSaved(uri: Uri) {
     try {
         check(DocumentsContract.deleteDocument(this, uri)) { "Android did not delete the file" }
     } catch (e: FileNotFoundException) {
-        Log.i("ChosenFolders", "a file to delete is already gone")
+        if (!isGone(uri)) throw IllegalStateException("Could not delete a file in a chosen folder", e)
+    } catch (e: RuntimeException) {
+        if (!isGone(uri)) throw e
+    } finally {
+        ChosenFolders.listChanged()
     }
-    ChosenFolders.listChanged()
+}
+
+/**
+ * Whether the file at [uri] isn't in its chosen folder any more. Android gives the same answers for a missing file, a missing
+ * SD card, and lost access, so only a folder that can be read and doesn't have the file tells.
+ */
+private fun ContentResolver.isGone(uri: Uri): Boolean {
+    fun names(address: Uri) = query(address, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
+        ?.use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
+    val folder = DocumentsContract.getTreeDocumentId(uri)
+    val name = DocumentsContract.getDocumentId(uri).substringAfterLast('/').substringAfterLast(':')
+    return try {
+        val files = names(DocumentsContract.buildChildDocumentsUriUsingTree(uri, folder))
+        // Android lists nothing when the card is pulled out just then, so the folder has to be there afterwards too.
+        files != null && name !in files && !names(DocumentsContract.buildDocumentUriUsingTree(uri, folder)).isNullOrEmpty()
+    } catch (e: RuntimeException) {
+        false
+    }
 }

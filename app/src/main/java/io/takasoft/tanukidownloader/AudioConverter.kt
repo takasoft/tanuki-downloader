@@ -68,11 +68,17 @@ internal class AudioConverter(
         if (direct != null) return action(direct)
         val copy = File(work, "video.${video.displayName.substringAfterLast('.', "mp4")}")
         try {
-            // Better than filling the phone up first.
-            val size = context.contentResolver.openFileDescriptor(video.uri, "r")?.use { it.statSize } ?: 0
-            if (size > work.usableSpace) throw ConversionFailure(Problem.NO_SPACE, outOfSpace = true)
-            val input = context.contentResolver.openInputStream(video.uri) ?: throw ConversionFailure(Problem.VIDEO_GONE)
-            input.use { copy.outputStream().use(it::copyTo) }
+            val source = try {
+                context.contentResolver.openAssetFileDescriptor(video.uri, "r")
+            } catch (e: IllegalArgumentException) {
+                // Android's answer for a file that is gone from a chosen folder.
+                null
+            } ?: throw ConversionFailure(Problem.VIDEO_GONE)
+            source.use {
+                // Better than filling the phone up first.
+                if (it.length > work.usableSpace) throw ConversionFailure(Problem.NO_SPACE, outOfSpace = true)
+                it.createInputStream().use { input -> copy.outputStream().use(input::copyTo) }
+            }
             return action(copy)
         } catch (e: FileNotFoundException) {
             throw ConversionFailure(Problem.VIDEO_GONE)

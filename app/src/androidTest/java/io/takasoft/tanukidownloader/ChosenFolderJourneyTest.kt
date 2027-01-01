@@ -15,11 +15,13 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -102,6 +104,15 @@ class ChosenFolderJourneyTest : Journey() {
         share("https://youtu.be/$id")
         ui.scrollTo("Already downloaded")
         assertEquals(1, access.names("$folder/Clips").size)
+
+        // Another app deletes both files. Nothing breaks, and the app says why it can't convert the video.
+        val gone = MediaKind.entries.flatMap { files.findSaved(it, id) }
+        assertEquals(2, gone.size)
+        gone.forEach { file -> repeat(2) { context.contentResolver.deleteSaved(file.uri) } }
+        assertEquals(List(2) { null }, gone.map { files.nameOf(it.uri) })
+        for (file in gone) assertThrows(FileNotFoundException::class.java) { context.contentResolver.openInputStream(SharedMediaProvider.uriFor(context, file)) }
+        ui.clickAfterScrolling("Convert to audio")
+        ui.scrollTo("This video is no longer on the phone, so it can't be converted.")
         assertNothingLeftBehind()
     }
 
@@ -157,9 +168,17 @@ class ChosenFolderJourneyTest : Journey() {
             finishActivities()
             launch()
         }
+        val kept = video("Kept $tag").let {
+            share("https://youtu.be/$it")
+            awaitFile(MediaKind.VIDEO, it)
+        }
         access.revoke(tree)
         granted.clear()
         assertEquals(emptyList<Uri>(), context.contentResolver.persistedUriPermissions.map { it.uri })
+        val lost = kept.uri
+        assertThrows(IOException::class.java) { files.nameOf(lost) }
+        assertThrows(RuntimeException::class.java) { context.contentResolver.deleteSaved(lost) }
+        assertEquals("the file must still be there", 1, access.names(folder).size)
         fallsBack("without access")
         ui.scrollTo("Save to: Movies/TanukiDownloader")
         openSettings()

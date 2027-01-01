@@ -119,7 +119,8 @@ internal class TagWriter(private val context: Context, timeoutMs: Long = TimeUni
         } != null
     } catch (e: FileNotFoundException) {
         false
-    } catch (e: SecurityException) {
+    } catch (e: RuntimeException) {
+        // No longer allowed, or gone from a chosen folder.
         false
     }
 

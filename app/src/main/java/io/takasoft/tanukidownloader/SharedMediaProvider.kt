@@ -24,8 +24,8 @@ class SharedMediaProvider : ContentProvider() {
         return withProviderIdentity {
             try {
                 requireNotNull(context).contentResolver.openFileDescriptor(source, "r")
-            } catch (e: SecurityException) {
-                // Media access to a device file can be revoked after it was shared.
+            } catch (e: RuntimeException) {
+                // Access can be taken away after a file was shared, and a file in a chosen folder can be gone.
                 null
             } ?: throw FileNotFoundException("Shared media is no longer available")
         }
@@ -38,7 +38,7 @@ class SharedMediaProvider : ContentProvider() {
         return withProviderIdentity {
             try {
                 requireNotNull(context).contentResolver.getType(source)
-            } catch (e: SecurityException) {
+            } catch (e: RuntimeException) {
                 null
             }
         }
@@ -58,7 +58,7 @@ class SharedMediaProvider : ContentProvider() {
                 requireNotNull(context).contentResolver.query(
                     source, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null,
                 )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) to cursor.getLong(1) else null }
-            } catch (e: SecurityException) {
+            } catch (e: RuntimeException) {
                 null
             }
         } ?: return null
