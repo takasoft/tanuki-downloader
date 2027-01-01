@@ -21,7 +21,7 @@ These were made from generated test media, not real songs or videos.
 </p>
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
-<img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
+<img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and the site each one is from" width="200">
 <img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
 <img src="docs/screenshots/settings.png" alt="The settings page with the settings for new links and the download queue" width="200">
 </p>
@@ -31,7 +31,7 @@ These were made from generated test media, not real songs or videos.
 - **Links in many ways.** Paste a link, share it from a browser or another app, or type words
   to search YouTube in your browser and bring a link back. Links to other sites need the `https://` or
   `http://` at the front, or they count as words to search.
-- **Link previews.** See the title and thumbnail before you download. Three switches choose
+- **Link previews.** See the title, thumbnail, and site before you download. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
   search. Links without a preview start downloading right away. With **Add to queue** chosen under
   **New links** in the settings, they wait instead, like the ones you add with the button below.
@@ -58,8 +58,8 @@ These were made from generated test media, not real songs or videos.
   [Playlist tags](#playlist-tags)).
 - **Download queue.** Up to four downloads run at the same time (three by default), and new
   ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
-  length, file size, format, and where it came from: a shared or pasted link, search, or a video.
-  Tap an entry for the file name, folder, and link.
+  length, file size, format, the site it is from, such as `youtube.com`, and whether it was made from a
+  video. Tap an entry for the file name, folder, link, and how you added it: shared, pasted, or from search.
 - **Add to queue.** Next to Download, on a link's preview, a playlist's page, and for several links at
   once. The download then starts by itself whenever your phone is on Wi-Fi, even while the app is closed (see
   [Waiting for Wi-Fi](#waiting-for-wi-fi)). Tap Start on one, or Start all, to use any network. Turn off **Start on

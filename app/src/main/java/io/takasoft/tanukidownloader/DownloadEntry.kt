@@ -83,6 +83,7 @@ internal fun DownloadEntry(
     val words = rememberWords()
     val english = rememberEnglish()
     val facts = EntryDetails.facts(item, words)
+    val origin = remember(item.url, item.source, words) { EntryDetails.origin(item, words) }
     // A plain tap handler, because a clickable card would be read out as one long button. The arrow
     // does the same for TalkBack and keyboards.
     Card(Modifier.fillMaxWidth().testTag("download-${item.id}")
@@ -96,7 +97,7 @@ internal fun DownloadEntry(
                     EntryDetails.artist(item)?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    for (line in listOf(facts, listOfNotNull(item.source?.let { sourceName(it) }, time))) {
+                    for (line in listOf(facts, origin + listOfNotNull(time))) {
                         if (line.isNotEmpty()) {
                             Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -132,6 +133,7 @@ internal fun DownloadEntry(
                         saved?.let { stringResource(R.string.detail_file, it.displayName) },
                         saved?.let { stringResource(R.string.detail_folder, it.location) },
                         saved?.resolution?.let { stringResource(R.string.detail_resolution, it) },
+                        howAdded(item.source)?.let { stringResource(it) },
                         stringResource(R.string.detail_link, item.url),
                     )) Text(line, style = MaterialTheme.typography.bodySmall)
                 }
@@ -169,13 +171,13 @@ internal fun DownloadEntry(
     }
 }
 
-@Composable
-private fun sourceName(source: LinkSource) = stringResource(when (source) {
+/** For the details. That a song was made from a video is always shown, see [EntryDetails.origin]. */
+private fun howAdded(source: LinkSource?): Int? = when (source) {
     LinkSource.SHARED -> R.string.source_shared
     LinkSource.PASTED -> R.string.source_pasted
     LinkSource.SEARCH -> R.string.source_search
-    LinkSource.CONVERTED -> R.string.source_converted
-})
+    LinkSource.CONVERTED, null -> null
+}
 
 /** Every small picture is loaded for this width, so the queue and a playlist's page share them. */
 private val THUMBNAIL_WIDTH = 88.dp

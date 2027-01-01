@@ -21,6 +21,10 @@ internal object EntryDetails {
         else listOfNotNull(item.saved?.artist, item.request?.sources?.singleOrNull()?.artist, item.channel)
             .firstOrNull { it.isNotBlank() }
 
+    /** The site that the entry is from, and for a converted song that it was made from a video. */
+    fun origin(item: DownloadItem, words: Words): List<String> = listOfNotNull(LinkParser.shownSite(item.url),
+        if (item.source == LinkSource.CONVERTED) words.text(R.string.source_converted) else null)
+
     /**
      * Length, size, and format, for example `3:45`, `48 MB`, `1080p`. Unknown parts are left out. A
      * finished file's values are its own, never what the page said. A playlist's length and size are the

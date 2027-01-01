@@ -60,6 +60,33 @@ class OtherSitesTest {
         assertTrue(ids[1], Regex("one\\.example [0-9a-f]{10}").matches(ids[1]))
     }
 
+    @Test fun theShownSiteIsTheNameThatPeopleKnow() {
+        for ((link, name) in mapOf(
+            "https://www.youtube.com/watch?v=aaaaaaaaaaa" to "youtube.com",
+            "https://youtu.be/aaaaaaaaaaa" to "youtube.com",
+            "https://music.youtube.com/playlist?list=PL1" to "youtube.com",
+            // A playlist's entry keeps the text of the link box.
+            "My list: music.youtube.com/playlist?list=PL1, nice" to "youtube.com",
+            "https://www.videos.example/a" to "videos.example",
+            "http://m.videos.example:8080/a?b=https://youtu.be/c" to "videos.example",
+            "https://Mobile.Videos.Example/a" to "videos.example",
+            "https://vm.tiktok.com/a/" to "tiktok.com",
+            "https://vt.tiktok.com/a/" to "tiktok.com",
+            "https://www.tiktok.com/@a/video/1" to "tiktok.com",
+            // Nothing else is cut off, so it is always clear whose site it is.
+            "https://commons.videos.example/a" to "commons.videos.example",
+            "https://vm.videos.example/a" to "vm.videos.example",
+            "https://m.example/a" to "m.example",
+            "https://notyoutube.com/a" to "notyoutube.com",
+            "https://www.youtube.com.videos.example/a" to "youtube.com.videos.example",
+            "http://127.0.0.1:8080/a" to "127.0.0.1",
+            "https://${"long-name.".repeat(8)}example/a" to "…" + ("long-name.".repeat(8) + "example").takeLast(40),
+        )) assertEquals(link, name, LinkParser.shownSite(link))
+        assertNull(LinkParser.shownSite("no link"))
+        // File names keep the site as it is in the link.
+        assertEquals("m.videos.example", LinkParser.site("https://m.videos.example/a"))
+    }
+
     @Test fun linksToTheSamePageShareTheirId() {
         val first = id("https://videos.example/clip?id=7")
         for (same in listOf("http://www.videos.example/clip/?id=7", "https://VIDEOS.example:443/clip?utm_source=app&id=7&fbclid=x", "https://videos.example/clip?id=7#t=30")) {

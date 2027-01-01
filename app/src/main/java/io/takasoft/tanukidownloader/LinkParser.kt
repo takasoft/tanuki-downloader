@@ -118,6 +118,24 @@ object LinkParser {
         return host.removePrefix("www.").replace(Regex("[^a-z0-9.-]"), "-").takeLast(40).trim('.', '-').ifEmpty { "site" }
     }
 
+    /**
+     * The name of the site as the user knows it, such as `youtube.com`, or null without a link. It is only for showing:
+     * files and the queue go by [itemId]. [text] can have words around the link, because a playlist's entry keeps what was
+     * in the link box.
+     */
+    internal fun shownSite(text: String): String? {
+        val link = links(text).firstOrNull() ?: return null
+        val host = hostAndPort.matchEntire(authority(link).lowercase())?.groupValues?.get(1) ?: return null
+        if (youtubePages.matches(host)) return "youtube.com"
+        val name = host.replace(sitePrefix, "")
+        // The end says whose site it is.
+        return if (name.length > MAX_SHOWN_SITE) "…" + name.takeLast(MAX_SHOWN_SITE) else name
+    }
+
+    /** What stands before a site's name for its phone pages, and for TikTok's short links. */
+    private val sitePrefix = Regex("""^(?:(?:www|m|mobile)\.(?=.+\.)|v[mt]\.(?=tiktok\.com$))""")
+    private const val MAX_SHOWN_SITE = 40
+
     private fun otherSite(link: String): LinkResult {
         val authority = authority(link)
         // A name and password in front of the site's name would sign in there.

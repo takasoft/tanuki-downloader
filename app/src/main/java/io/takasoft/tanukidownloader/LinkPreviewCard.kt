@@ -58,17 +58,20 @@ internal fun LinkPreviewCard(
     queued: Boolean,
     report: (suspend (problem: Problem, detail: String?) -> String)? = null,
 ) {
+    val site = remember(preview.url) { LinkParser.shownSite(preview.url) }
+    // Another site has no quick first look, so a page that can't be read never gets a title.
+    val siteIsTitle = preview.site != null && preview.title == null && !preview.loadingDetails
     Card(Modifier.fillMaxWidth().testTag("linkPreview")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, stringResource(R.string.video_thumbnail)) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Another site has no quick first look, so a page that can't be read never gets a title.
-                    Text(preview.title ?: preview.site?.takeUnless { preview.loadingDetails } ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
+                    Text(preview.title ?: site?.takeIf { siteIsTitle } ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("previewTitle"))
-                    (preview.channel ?: preview.site?.takeIf { preview.title != null })?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Some pages give the site's name as the channel.
+                    for (line in listOfNotNull(preview.channel?.takeIf { it != site }, site?.takeUnless { siteIsTitle })) {
+                        Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val facts = listOfNotNull(
                         preview.durationSeconds?.let(LinkPreviews::duration),

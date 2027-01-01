@@ -59,7 +59,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - Playlist titles and other page text are untrusted. Pass them to FFmpeg as separate
   arguments, never inside yt-dlp templates or regular expressions.
 - There is no list of supported sites. yt-dlp decides. Only http and https links are taken, and other sites give one finished
-  video per link. Two sites can have the same ID, so compare `LinkParser.itemId` and never a site's own ID.
+  video per link. Two sites can have the same ID, so compare `LinkParser.itemId` and never a site's own ID. `LinkParser.shownSite` is only for the screen.
 - Links to other sites can be private. Keep them out of saved files, error details, reports, and logs (`ErrorMessages.redact`,
   `Throwable.forLog`). Messages must not name YouTube when another site can cause them.
 - No automated test may contact a real site. Use the fixture server, or `videos.example`, which `redirectVideos` sends there.
