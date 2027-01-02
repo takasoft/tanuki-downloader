@@ -181,15 +181,16 @@ class ReleaseJourneyTest : Journey() {
 
         launch()
         share("https://youtu.be/$videoId")
-        ui.clickAfterScrolling("Show details", timeoutMs = 30_000)
-        ui.scrollTo("Shared link")
+        // Scrolling here could move the link box away, which has to be on screen after the settings close.
+        ui.click("Show details", timeoutMs = 30_000)
+        ui.findLabel("Shared link")
         awaitSaved(MediaKind.VIDEO, videoId)
 
         // The browser tab's "Use this link" button sends this intent back to the app.
         context.startActivity(Intent(YouTubeSearch.ACTION_USE_LINK, Uri.parse("https://www.youtube.com/watch?v=$searchId"))
             .setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        ui.clickAfterScrolling("Show details", timeoutMs = 30_000)
-        ui.scrollTo("From search")
+        ui.click("Show details", timeoutMs = 30_000)
+        ui.findLabel("From search")
         awaitSaved(MediaKind.VIDEO, searchId)
 
         openSettings()
