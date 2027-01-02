@@ -29,8 +29,8 @@ These were made from generated test media, not real songs or videos.
 ## Features
 
 - **Links in many ways.** Paste a link, share it from a browser or another app, or type words
-  to search YouTube in your browser and bring a link back. Links to other sites need the `https://` or
-  `http://` at the front, or they count as words to search.
+  to search YouTube in your browser and bring a link back. Links work without the `https://` at
+  the front too (see [Other sites](#other-sites)).
 - **Link previews.** See the title, thumbnail, and site before you download. They come almost at once from
   YouTube, Vimeo, SoundCloud, Dailymotion, Streamable, and TED, and after a few seconds from other sites. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
@@ -118,6 +118,8 @@ fixes that. These are the limits:
   is for YouTube. Many sites don't tell the length, the channel, or the video's height. Without the height, the chosen quality can't be kept to.
 - **The file can be another type than MP4,** such as WebM, if the site has nothing else.
 - **Links with other than plain letters,** such as Japanese ones, have to be in the form that browsers copy, with `%` signs.
+- **A link without `https://`** works when it is alone in the text or on its line, like `videos.example.com/evening`. The app then uses
+  `https://`. Within other words, or with a rare ending after the last dot, it counts as words to search. Add the `https://`, or `http://` for a site that needs it.
 
 File names end with the site's name and a short code made from the link, for example `Evening walk [videos.example 1f3a9c2b10].mp4`.
 That is how the app knows that you already have a video. The same video through a different link, or from another site, counts as a new one.

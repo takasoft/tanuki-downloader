@@ -36,6 +36,49 @@ class OtherSitesTest {
         }
     }
 
+    @Test fun aLinkWithoutHttpsIsTakenWhenItIsAllThereIs() {
+        for (bare in listOf("vimeo.com/76979871", "www.tiktok.com/@name/video/1", "soundcloud.com/artist/track", "Vimeo.com/1", "videos.example.com:8080/a",
+            "videos.example.com/?v=1", "videos.example.com?v=1", "www.bbc.co.uk/a", "framatube.org/w/a", "my-site.tube/a", "notyoutube.com/a",
+            "web.archive.org/web/2020/https://youtu.be/aaaaaaaaaaa")) {
+            assertEquals(bare, id("https://$bare"), id(valid(bare)))
+            assertTrue(bare, valid(" $bare\n").startsWith("https://"))
+            assertEquals(bare, LinkInput.Action.DOWNLOAD, LinkInput.action(bare))
+            assertTrue(bare, LinkInput.pastedLink("", bare))
+            val typed = bare.indices.map { bare.substring(0, it + 1) }
+            assertTrue(bare, typed.zipWithNext().none { (before, after) -> LinkInput.pastedLink(before, after) })
+        }
+        assertEquals("http://vimeo.com/1", valid("http://vimeo.com/1"))
+        assertEquals("the same page", id(valid("vimeo.com/1")), id("http://www.vimeo.com/1"))
+        assertEquals(Problem.LINK_WITH_LOGIN, problem("me:word@videos.example.com/a"))
+        assertEquals(LinkParser.videoUrl("aaaaaaaaaaa"), valid("youtube.com/watch?v=aaaaaaaaaaa"))
+    }
+
+    @Test fun wordsWithDotsAndSlashesAreStillSearched() {
+        for (words in listOf("vimeo.com", "vimeo.com/", "node.js", "node.js/express", "Mr.Children", "Mr.Children/HANABI", "Mr.Mr/Kyrie", "will.i.am", "AC/DC",
+            "9.5/10", "and/or", "M.I.A/Paper", "vimeo.com/1 piano", "piano vimeo.com/1", "watch\nvimeo.com/1", "vimeo.com/1 vimeo.com/2", "vimeo.com/あ")) {
+            assertEquals(words, Problem.NO_LINK, problem(words))
+            assertEquals(words, LinkInput.Action.SEARCH, LinkInput.action(words))
+            assertFalse(words, LinkInput.pastedLink("", words))
+        }
+        assertFalse("pasted after a word", LinkInput.pastedLink("piano ", "piano vimeo.com/1"))
+        assertEquals("only the whole link counts there", listOf("https://youtu.be/aaaaaaaaaaa"),
+            LinkParser.links("More on vimeo.com/me\nvimeo.com/1\nhttps://youtu.be/aaaaaaaaaaa"))
+    }
+
+    @Test fun oneLinkPerLineNeedsNoHttpsEither() {
+        assertEquals(listOf("https://vimeo.com/1", "http://videos.example/a", "https://youtu.be/aaaaaaaaaaa"),
+            LinkParser.links("vimeo.com/1\r\n\n http://videos.example/a\nyoutu.be/aaaaaaaaaaa\n"))
+        assertTrue(LinkInput.pastedLink("vimeo.com/1\n", "vimeo.com/1\nvimeo.com/2"))
+        assertTrue(LinkInput.pastedLink("vimeo.com/holiday", "vimeo.com/evening", LinkInput.Before(0, 17)))
+    }
+
+    @Test fun aReportHidesALinkWithoutHttps() {
+        for (box in listOf("videos.example.com/S3CRET", "me:S3CRET@videos.example.com/a")) {
+            val report = ErrorMessages.report("Failed", null, box, null, null, "1", null, null)
+            assertTrue(report, "Link: https://videos.example.com/[link removed]" in report && "S3CRET" !in report)
+        }
+    }
+
     @Test fun linksThatSignInOrHaveNoSiteAreRefused() {
         assertEquals(Problem.LINK_WITH_LOGIN, problem("https://me:word@videos.example/a"))
         assertEquals(Problem.LINK_WITH_LOGIN, problem("https://youtube.com@videos.example/a"))

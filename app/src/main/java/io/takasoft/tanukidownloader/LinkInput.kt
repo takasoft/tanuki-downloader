@@ -5,12 +5,11 @@ import androidx.annotation.StringRes
 /**
  * Decides what the link box does with its text.
  *
- * Text with a link opens that video's preview (or a YouTube playlist's review). Only YouTube links also work
- * without `https://`. Any other text is treated as YouTube search words. Text is read through [LinkParser.clean],
- * the same as everywhere else. A link that arrives all at once (the keyboard's clipboard suggestion,
- * or the box's long-press Paste) opens its preview right away, or goes straight to the queue when
- * the "Pasted or typed" preview setting is off. Typing one character at a time never does anything by itself, even
- * when the text briefly forms a valid link.
+ * Text with a link opens that video's preview (or a YouTube playlist's review). Any other text is treated as YouTube
+ * search words. [LinkParser.links] decides what is a link, the same as everywhere else, also without `https://`. A link
+ * that arrives all at once (the keyboard's clipboard suggestion, or the box's long-press Paste) opens its preview right
+ * away, or goes straight to the queue when the "Pasted or typed" preview setting is off. Typing one character at a time
+ * never does anything by itself, even when the text briefly forms a valid link.
  */
 internal object LinkInput {
     enum class Action { NONE, SEARCH, DOWNLOAD }
@@ -47,14 +46,16 @@ internal object LinkInput {
     data class Before(val selectionStart: Int = 0, val selectionEnd: Int = 0, val composing: Boolean = false)
 
     /**
-     * True when the change from [old] to [new] pasted at least one complete link that [LinkParser] accepts.
-     * Single-character edits and keyboard suggestions that only finish part of a link don't count.
+     * True when the change from [old] to [new] pasted at least one complete link that [LinkParser] accepts. It has to be
+     * one in the whole text too, because a link without `https://` is only a word among others. Single-character edits
+     * and keyboard suggestions that only finish part of a link don't count.
      *
      * A link that replaces another one counts too. Two links often start the same way, so what [inserted] finds can be
      * less than a link. With a selection, the pasted text is known exactly. Without one, for example when a keyboard only
      * changes the part that differs, see [replacedLink].
      */
     fun pastedLink(old: String, new: String, before: Before = Before()): Boolean {
+        if (!hasLink(new)) return false
         val added = inserted(old, new) ?: ""
         if (added.length >= 2 && hasLink(added)) return true
         val pasted = replacement(old, new, before)

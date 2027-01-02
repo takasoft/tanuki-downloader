@@ -1,5 +1,8 @@
 package io.takasoft.tanukidownloader
 
+import android.app.Instrumentation.ActivityMonitor
+import android.app.Instrumentation.ActivityResult
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -56,6 +59,46 @@ class OtherSitesJourneyTest : Journey() {
         // The same link again, also with tracking in it, is known as saved.
         ui.pasteLink("$link&utm_source=app")
         ui.findText(Regex("^Already saved as video"), timeoutMs = 60_000)
+        assertNothingLeftBehind()
+    }
+
+    /**
+     * A link without `https://` works pasted and shared, and is the same video as with it. Words that only look a little
+     * like one are still searched on YouTube.
+     */
+    @Test
+    fun aLinkWithoutHttpsWorksAndWordsAreStillSearched() {
+        val clip = Fixtures.video(context, work, "bare", seconds = 3)
+        for (name in listOf("pasted", "shared")) server.serve("/files/$name-$tag.mp4", FixtureServer.Response.file(clip, "video/mp4"))
+        val pasted = expect("https://videos.example.com/files/pasted-$tag.mp4", MediaKind.VIDEO)
+        val shared = expect("https://videos.example.com/files/shared-$tag.mp4", MediaKind.VIDEO)
+        launch()
+        ui.pasteLink("videos.example.com/files/pasted-$tag.mp4")
+        ui.findLabel("pasted-$tag", timeoutMs = 60_000)
+        ui.findLabel("videos.example.com")
+        ui.clickAfterScrolling("Download video")
+        awaitSaved(MediaKind.VIDEO, pasted)
+        share("videos.example.com/files/shared-$tag.mp4")
+        awaitSaved(MediaKind.VIDEO, shared)
+        awaitQueueEnd()
+
+        // Nothing else opens, so the test never reaches YouTube.
+        val opened = mutableListOf<String>()
+        val monitor = object : ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): ActivityResult? = intent.data?.let {
+                opened += it.toString()
+                ActivityResult(0, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            ui.pasteLink("Mr.Children/HANABI")
+            ui.click("Search YouTube")
+            ui.waitFor("the search") { Unit.takeIf { opened.isNotEmpty() } }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        assertEquals(listOf("https://www.youtube.com/results?search_query=Mr.Children%2FHANABI"), opened)
         assertNothingLeftBehind()
     }
 

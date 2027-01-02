@@ -203,7 +203,8 @@ object ErrorMessages {
         add("Tanuki Downloader error report")
         // Skipped links are part of it.
         add("Message: ${redact(message)}")
-        link?.let { add("Link: ${redact(it.trim())}") }
+        // It can be the text of the link box, where a link may have no https://.
+        link?.let { add("Link: ${redact(LinkParser.complete(it).trim())}") }
         format?.let { add("Format: $it") }
         step?.let { add("Failed while: ${it.label}") }
         failedAt?.let { add("When: ${Instant.ofEpochMilli(it).truncatedTo(ChronoUnit.MINUTES)}") }

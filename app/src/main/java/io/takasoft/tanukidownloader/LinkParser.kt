@@ -3,6 +3,7 @@ package io.takasoft.tanukidownloader
 import java.net.URI
 import java.security.MessageDigest
 import java.text.Normalizer
+import java.util.Locale
 
 /** Result of turning pasted or shared text into a link to download. Only YouTube has playlist links. */
 sealed interface LinkResult {
@@ -17,8 +18,8 @@ sealed interface LinkResult {
  *
  * Text is [clean]ed first, because copied text can carry characters that look like nothing or like
  * ASCII: zero-width spaces, a byte order mark, non-breaking spaces, or full-width letters from a
- * Japanese keyboard. YouTube links that are written without `https://`, such as `music.youtube.com/watch?v=…`,
- * are accepted too. For other sites that would take ordinary words for links.
+ * Japanese keyboard. Links can come without `https://`: YouTube's anywhere in the text, and other sites' when they
+ * are all there is, see [complete].
  *
  * A single YouTube video always becomes `https://www.youtube.com/watch?v=<id>`, whatever form it was shared
  * in, so share tracking such as `si=` is dropped and every download takes the same yt-dlp path.
@@ -35,6 +36,25 @@ object LinkParser {
     )
     private val schemePattern = Regex("^https?://", RegexOption.IGNORE_CASE)
     private val videoIdPattern = Regex("[A-Za-z0-9_-]+")
+    private val wholeLink = Regex("https?://$URL_CHARS+", RegexOption.IGNORE_CASE)
+
+    /**
+     * `site.name/something` without `https://`. Browsers copy a site's name in small letters, so an ending with a capital is
+     * a name such as `Mr.Mr/Kyrie`. What stands before an `@` is taken too, so that [parse] can refuse it.
+     */
+    private val bareLink = Regex("""(?:[^\s/?#@]*@)?(?:[A-Za-z0-9_-]+\.)+([a-z]{2,})(?::\d+)?[/?]$URL_CHARS+""")
+
+    /**
+     * Endings of sites' names: all countries, and the longer ones that video and music sites mostly use. There are over a
+     * thousand more, and many are ordinary words. A link with one of those needs its `https://`.
+     */
+    private val endings: Set<String> by lazy {
+        Locale.getISOCountries().map { it.lowercase(Locale.ROOT) }.toSet() + setOf("uk", "eu") +
+            ("""com org net edu gov mil int info biz name mobi asia cat gal lat app dev tech cloud digital online site website space
+                page link blog news media social network video tube film movie live stream watch show studio audio radio music
+                art games game club fun life world today town global plus one pro vip top xyz icu moe wiki zone team store shop
+                services desi cymru""").split(Regex("\\s+"))
+    }
 
     private val youtubeHosts = setOf(
         "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be",
@@ -56,8 +76,20 @@ object LinkParser {
 
     /** Every link in the text, in order, with `https://` added when missing and trailing sentence punctuation removed. */
     fun links(text: String?): List<String> =
-        text?.let { urlPattern.findAll(clean(it)).map { match -> withScheme(withoutPunctuation(match.value)) }.toList() }
+        text?.let { urlPattern.findAll(complete(it)).map { match -> withScheme(withoutPunctuation(match.value)) }.toList() }
             .orEmpty()
+
+    /**
+     * [clean]ed text, with `https://` in front of links that came without it. Only when every line is one link and nothing
+     * else, because words such as `and/or` or `Mr.Children/HANABI` can look much like one.
+     */
+    internal fun complete(text: String): String {
+        val cleaned = clean(text)
+        val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return if (lines.all { wholeLink.matches(it) || isBareLink(it) }) lines.joinToString("\n", transform = ::withScheme) else cleaned
+    }
+
+    private fun isBareLink(text: String) = bareLink.matchEntire(text)?.let { it.groupValues[1] in endings } == true
 
     /** Addresses such as `…/Name_(2019)` end with a parenthesis of their own, which stays. */
     private fun withoutPunctuation(link: String): String {
