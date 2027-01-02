@@ -16,7 +16,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -182,8 +181,9 @@ class LanguageJourneyTest : Journey() {
         finishActivities()
         context.getSharedPreferences("updates", 0).edit().clear().commit()
         history.writeText(entries())
-        // The ones that wait keep waiting.
-        context.getSharedPreferences("download_settings", 0).edit().putBoolean("start_on_wifi", false).commit()
+        // The ones that wait keep waiting. The folder for videos is on an SD card that isn't there.
+        context.getSharedPreferences("download_settings", 0).edit().putBoolean("start_on_wifi", false).putString("save_folder_video", "SD_CARD:Sample")
+            .putString("save_folder_video_tree", "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3ASample").commit()
         val releases = FakeReleases(context, server)
         releases.install()
         val newest = releases.version(1)
@@ -306,21 +306,22 @@ class LanguageJourneyTest : Journey() {
             SystemClock.sleep(400)
         } while (more && ++steps < 20)
         seek(text(R.string.update_yt_dlp))
-        seek(text(R.string.subfolder, "Music"))
-        ui.enterText(text(R.string.subfolder, "Music"), "Sample")
         press(text(R.string.back))
-        seek(text(R.string.leave_folders))
-        look("leave-settings")
-        press(text(R.string.dont_save))
         seek(text(R.string.settings))
-        assertNull(context.getSharedPreferences("download_settings", 0).getString("audio_folder", null))
     }
 
     /** One entry for each thing that the queue can say, made of what the released versions wrote and of newer states. */
     private fun entries(): String {
         val old = checkNotNull(javaClass.getResource("/history-2026.12.30-1914-to-2026.12.31-1333.json")).readText()
         val shown = setOf("saved-video", "existing", "playlist-mixed", "OLD_COPY", "cancelled-playlist", "interrupted", "waiting", "waiting-playlist", "UNKNOWN_DOWNLOAD", "NO_SOUND")
-        val items = DownloadHistory.decode(old).filter { it.id in shown }.map { if (it.id == "waiting-playlist") it.copy(namedCount = 2, unnamedCount = 1) else it }
+        val items = DownloadHistory.decode(old).filter { it.id in shown }.map {
+            when (it.id) {
+                "waiting-playlist" -> it.copy(namedCount = 2, unnamedCount = 1)
+                "saved-video" -> it.copy(folderProblem = FolderProblem.GONE)
+                "playlist-mixed" -> it.copy(folderProblem = FolderProblem.FULL)
+                else -> it
+            }
+        }
         return DownloadHistory.encode(items)
     }
 
@@ -333,9 +334,8 @@ class LanguageJourneyTest : Journey() {
         val ids = R.string::class.java.fields.map { it.getInt(null) }.filter { it != R.string.two_sentences && english.text(it) != words.text(it) }
         fun patterns(words: Words) = ids.map { id -> Regex(words.text(id).split(PLACEHOLDER).joinToString(".+") { Regex.escape(it) }) }
         val (wrong, right) = patterns(english) to patterns(words)
-        // Folders keep their names, which can look like an English button.
         assertEquals("English in ${words.locale.language}", emptyList<String>(), ui.screenText().filter { shown ->
-            "Sample" !in shown && VideoRoot.entries.none { it.directory == shown } && wrong.any { it.matches(shown) } && right.none { it.matches(shown) }
+            "Sample" !in shown && wrong.any { it.matches(shown) } && right.none { it.matches(shown) }
         })
     }
 

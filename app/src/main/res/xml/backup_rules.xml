@@ -9,6 +9,7 @@
 <full-backup-content>
     <!-- Download options and folders, parallel downloads, and the settings for link previews and updates. -->
     <include domain="sharedpref" path="download_settings.xml" />
-    <!-- The saved downloads list. -->
+    <!-- The saved downloads list, and which files in chosen folders are the app's own. -->
     <include domain="file" path="download-history.json" />
+    <include domain="file" path="files-in-chosen-folders.txt" />
 </full-backup-content>

@@ -83,7 +83,7 @@ class ReleaseJourneyTest : Journey() {
         assertEquals("Gate Artist", song.artist)
         assertEquals("Gate Album $tag", song.album)
         assertEquals("Music/${SaveFolders.DEFAULT_SUBFOLDER}", song.location)
-        assertEquals("Download/${SaveFolders.DEFAULT_SUBFOLDER}", video.location)
+        assertEquals("Movies/${SaveFolders.DEFAULT_SUBFOLDER}", video.location)
         assertEquals("640 × 360", video.resolution)
         assertNotNull("the thumbnail should be the song's cover art", coverOf(song.uri))
         // A single link is not part of a playlist, so it gets no grouping tag.

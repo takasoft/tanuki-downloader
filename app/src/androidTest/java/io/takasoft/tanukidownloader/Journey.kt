@@ -176,14 +176,16 @@ abstract class Journey {
      */
     protected fun pickPlayer(label: String, button: String) {
         fun listed(name: String) = ui.nodes().firstOrNull { it.text?.toString() == name }
+        // Android 10 shows these in capitals.
+        fun answer(name: String) = ui.nodes().firstNotNullOfOrNull { node -> node.text?.toString()?.takeIf { it.equals(ui.systemText(name), ignoreCase = true) } }
         ui.waitFor("Android to ask which player to use") {
-            Unit.takeIf { ANSWERS.values.all { ui.exists(ui.systemText(it)) } && PLAYERS.any { listed(it) != null } }
+            Unit.takeIf { ANSWERS.values.all { answer(it) != null } && PLAYERS.any { listed(it) != null } }
         }
         listed(label)?.let { node ->
             val entry = generateSequence(node) { it.parent }.first { it.isClickable }
             assertTrue("Could not choose $label", entry.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         }
-        ui.click(ui.systemText(ANSWERS.getValue(button)))
+        ui.click(checkNotNull(answer(ANSWERS.getValue(button))))
     }
 
     /** Checks what the stand-in player reported about [saved], then goes back to the app. */
@@ -282,17 +284,14 @@ internal fun assertNothingLeftBehind() {
  */
 internal class RememberedState(private val context: Context) {
     private val names = listOf("download_settings", "updates")
-    private val history = File(context.filesDir, DownloadHistory.FILE_NAME)
-    private val notes = File(context.filesDir, SavedReleases.FILE_NAME)
+    private val files = listOf(DownloadHistory.FILE_NAME, SavedReleases.FILE_NAME, OwnFiles.FILE_NAME).map { File(context.filesDir, it) }
     private val saved = names.associateWith { context.getSharedPreferences(it, Context.MODE_PRIVATE).all.toMap() }
-    private val savedHistory = history.takeIf { it.isFile }?.readBytes()
-    private val savedNotes = notes.takeIf { it.isFile }?.readBytes()
+    private val savedFiles = files.associateWith { file -> file.takeIf { it.isFile }?.readBytes() }
 
     fun clear() {
         runBlocking { forgetApp() }
         names.forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
-        history.delete()
-        notes.delete()
+        files.forEach { it.delete() }
     }
 
     fun restore() {
@@ -312,7 +311,6 @@ internal class RememberedState(private val context: Context) {
             }
             edit.commit()
         }
-        if (savedHistory == null) history.delete() else history.writeBytes(savedHistory)
-        if (savedNotes == null) notes.delete() else notes.writeBytes(savedNotes)
+        for ((file, bytes) in savedFiles) if (bytes == null) file.delete() else file.writeBytes(bytes)
     }
 }

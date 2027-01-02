@@ -22,7 +22,7 @@ import java.util.UUID
 /**
  * Replaces the content of a file the app already saved without risking the original.
  *
- * MediaStore can't swap a file atomically and keep its URI, so the file is written in place. If the
+ * Android can't swap a file atomically and keep its URI, so the file is written in place. If the
  * app is killed or the phone loses power during that write, the file is left cut off. To survive that,
  * the original and a small record of the write are first flushed to [folder], which Android neither
  * clears like a cache nor backs up. They are removed only after the new content has been flushed and
@@ -32,7 +32,7 @@ import java.util.UUID
 internal class SavedFileRewriter(private val context: Context) {
     private val folder = File(context.noBackupFilesDir, FOLDER)
     private val resolver = context.contentResolver
-    private val store = MediaStoreSaver(context)
+    private val store = SavedFiles(context)
 
     /**
      * Writes [updated] over [saved], which must still have the content of [original]. [original] is
@@ -61,7 +61,7 @@ internal class SavedFileRewriter(private val context: Context) {
         } catch (e: IOException) {
             recoverEntry(entry)
             throw e
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) {
             recoverEntry(entry)
             throw e
         }
@@ -72,13 +72,13 @@ internal class SavedFileRewriter(private val context: Context) {
     /** Puts back the original of every write that was cut off. Safe to call at any time, and quick when there is none. */
     fun recover() = synchronized(lock) { folder.listFiles().orEmpty().forEach(::recoverEntry) }
 
-    /** Finishes one entry. It is kept for the next try when the file can't be read or written right now. */
+    /** Finishes one entry. It is kept for the next try when the file can't be read or written right now, for example without its SD card. */
     private fun recoverEntry(entry: File) {
         try {
             // The saved file is never touched before its record is complete, so without one there is nothing to undo.
             if (!File(entry, RECORD).isFile) return discard(entry)
             val record = readRecord(entry)
-            if (store.findSaved(record.uri)?.displayName != record.name) {
+            if (store.nameOf(record.uri) != record.name) {
                 Log.w(TAG, "a file with an unfinished write is gone")
                 return discard(entry)
             }
@@ -91,10 +91,11 @@ internal class SavedFileRewriter(private val context: Context) {
             discard(entry)
         } catch (e: IOException) {
             Log.e(TAG, "could not finish an interrupted write, keeping its backup", e)
-        } catch (e: SecurityException) {
-            Log.e(TAG, "could not finish an interrupted write, keeping its backup", e)
         } catch (e: JSONException) {
             Log.e(TAG, "could not read the record of an interrupted write, keeping its backup", e)
+        } catch (e: RuntimeException) {
+            // No longer allowed, or the card was pulled out just now.
+            Log.e(TAG, "could not finish an interrupted write, keeping its backup", e)
         }
     }
 

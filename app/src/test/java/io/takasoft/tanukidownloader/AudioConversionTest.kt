@@ -74,7 +74,7 @@ class AudioConversionTest {
     }
 
     @Test fun onlySavedVideosAreOffered() {
-        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, "Download/TanukiDownloader")
+        val options = DownloadOptions(MediaKind.VIDEO, VideoQuality.AUTO, false, SaveFolder("Download/TanukiDownloader"))
         val video = DownloadItem("a", source.url, MediaKind.VIDEO, 1, phase = Phase.Done,
             request = DownloadRequest(listOf(source), options))
         assertFalse("nothing was saved", video.canConvert)

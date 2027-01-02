@@ -24,7 +24,7 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   sites than YouTube go to yt-dlp as they are, with the extra options in `YtDlpOptions.kt`. `LinkPreview.kt` reads their details.
 - `WifiStart.kt`: starts waiting downloads on Wi-Fi. Its comments say which Android job does what and which limits
   apply. `DownloadNotification.kt` shows their progress.
-- `SettingsPage.kt` draws every setting. Folder edits stay on the page until Save.
+- `SettingsPage.kt` draws every setting. Each one applies at once.
 - `PlaylistPage.kt` draws a playlist's page. `Playlist.kt` reads yt-dlp's list, decides which songs are
   checked, and packs the page for Android to keep while the app is in the background.
 - `Logo.kt` draws the app's icon beside its name, from the launcher's own layers. There is no other image of it to update.
@@ -41,7 +41,9 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
   writes that file so a kill or power loss can be undone on the next start.
 - `AudioConverter.kt` makes a song from a saved video. `BundledFfmpeg.kt` runs FFmpeg and FFprobe for
   it and for the tag steps, and stops them.
-- `MediaStoreSaver.kt` and `SaveFolders.kt`: saving into the shared Music and Download folders.
+- `SavedFiles.kt`: saves and finds files, wherever they are. Use it instead of the next two. `MediaStoreSaver.kt` has the shared
+  Music, Movies, and Download folders. `ChosenFolders.kt` has the folders from Android's picker, and the list of files there that
+  are the app's own. `SaveFolders.kt`: which folders are set, and what settings of older versions mean.
 - `DownloadHistory.kt`: the saved download list. After the app stops, running items come back as Interrupted
   and waiting ones keep waiting.
 - `DownloadEntry.kt` draws one download in the queue, `EntryDetails.kt` picks what it says, including its status, and
@@ -50,7 +52,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - `buildSrc`: leaves unused files out of the bundled FFmpeg package and checks the finished APKs.
 - `app/src/androidTest`: `FixtureServer.kt` serves generated pages and media, `UiDriver.kt`
   drives the UI. `OtherSitesJourneyTest.kt` has the other sites. `Journey.kt` is the base for the user journeys, and `StandInPlayer.java` is the
-  other app that Play and Share are tested with. `FakeReleases.kt` has made-up releases for the update tests.
+  other app that Play and Share are tested with. `FolderAccess.kt` opens folders with
+  Android's real picker, which the gate's small emulator image doesn't have. `FakeReleases.kt` has made-up releases for the update tests.
 
 ## Rules
 
@@ -66,6 +69,8 @@ Use `gradlew.bat` on Windows. JDK 17 and an Android SDK with platform 35 are req
 - A link only goes to its own site. `LinkPreviews.oembedUrl` has the sites that are asked for a quick title and picture. yt-dlp
   always runs too, and a failed quick look is never an error.
 - A failed cover art fetch or tag rewrite must never fail the download or lose the original.
+- A chosen folder can disappear at any time. A finished download then goes to the default folder, and the entry says so. Never move
+  saved files, never ask for a storage permission, and never change the tags of a file in a chosen folder that the app didn't save.
 - No player, library, or audio analysis code. No accounts, cookies, analytics, or proprietary
   dependencies. Dependencies only from Google Maven and Maven Central.
 - Every text the user sees or hears needs English, Japanese, and Spanish in `strings.xml`, and follows the glossary in

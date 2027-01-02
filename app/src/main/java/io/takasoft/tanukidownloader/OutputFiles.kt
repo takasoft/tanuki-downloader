@@ -36,6 +36,13 @@ object OutputFiles {
         else -> Problem.NO_VIDEO_ON_PAGE
     }
 
+    /** Whether the file [name] is a video or a song, or null for anything else. [type] is what Android takes it for. */
+    fun kindOf(name: String, type: String): MediaKind? = when (name.substringAfterLast('.', "").lowercase()) {
+        in video -> MediaKind.VIDEO
+        in audio -> MediaKind.AUDIO
+        else -> MediaKind.entries.firstOrNull { type.startsWith("${it.name.lowercase()}/") }
+    }
+
     /** The type that the app's usual files have, or null for the rarer ones, which Android knows. */
     fun mimeTypeFor(file: File): String? = when (file.extension.lowercase()) {
         "mp4" -> "video/mp4"

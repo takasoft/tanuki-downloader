@@ -41,7 +41,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 
 private sealed interface ItemResult {
-    data class Saved(val file: MediaStoreSaver.Saved) : ItemResult
+    data class Saved(val file: MediaStoreSaver.Saved, val problem: FolderProblem? = null) : ItemResult
     data class Existing(val file: MediaStoreSaver.Saved) : ItemResult
     data object InProgress : ItemResult
 }
@@ -69,7 +69,7 @@ internal class Downloads private constructor(private val app: Application) {
     private val conversions = DownloadQueue(scope, 1)
     /** One lock per saved video, so a playlist tag is never written into a video while it is being converted. */
     private val videoLocks = mutableMapOf<Uri, Mutex>()
-    private val store = MediaStoreSaver(app)
+    private val store = SavedFiles(app)
     /** Videos that one item is working on, by format: true while the file is made, false while it only gets a playlist's name. */
     private val inFlight = MutableStateFlow(emptyMap<Pair<String, MediaKind>, Boolean>())
     /** Held while a saved song gets a playlist's name, so a long list of them leaves the phone some room. */
@@ -81,6 +81,8 @@ internal class Downloads private constructor(private val app: Application) {
     /** What the user wanted to start in the meantime. After an update it is still there, waiting. */
     private val startLater = mutableSetOf<String>()
     private val history = DownloadHistoryStore(File(app.filesDir, DownloadHistory.FILE_NAME))
+    /** The chosen folders that could be used when the saved files were last looked up. */
+    private var folders = emptySet<Uri>()
     /** The items as last written to [history]. */
     private val written = MutableStateFlow(emptyList<DownloadItem>())
 
@@ -127,6 +129,7 @@ internal class Downloads private constructor(private val app: Application) {
                     }
             }
             historyLoaded.complete(Unit)
+            folders = withContext(Dispatchers.IO) { ChosenFolders(app).available() }
             checkSavedFiles(restored)
             savedFilesChecked.complete(Unit)
         }
@@ -183,6 +186,23 @@ internal class Downloads private constructor(private val app: Application) {
                 if (current == null) item.copy(fileMissing = true) else item.copy(saved = current, fileMissing = false)
             }
         }
+    }
+
+    /**
+     * Looks for the saved files again when a chosen folder came or went, for example with its SD card, or was chosen
+     * again after a reinstall.
+     */
+    fun checkFolders() = scope.launch {
+        savedFilesChecked.await()
+        val now = withContext(Dispatchers.IO) { ChosenFolders(app).available() }
+        if (now == folders) return@launch
+        folders = now
+        withContext(Dispatchers.IO) {
+            ChosenFolders(app).removeUnfinished()
+            // A tag change may have been cut off when the card was taken out.
+            SavedFileRewriter(app).recover()
+        }
+        checkSavedFiles(items.value.filter { it.finished })
     }
 
     /** A restored playlist with its first video's file, and with its totals when the history has none. */
@@ -356,7 +376,8 @@ internal class Downloads private constructor(private val app: Application) {
             } catch (e: MediaStoreSaver.ReplacementCleanupException) {
                 Log.w(TAG, "could not remove previous download", e)
                 updateDownload(item.id) {
-                    it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, note = Note.REPLACED, problem = Problem.OLD_COPY)
+                    it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, note = Note.REPLACED, problem = Problem.OLD_COPY,
+                        folderProblem = e.problem)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "download failed: ${e.forLog()}")
@@ -416,7 +437,7 @@ internal class Downloads private constructor(private val app: Application) {
                 is ItemResult.Saved -> result.file
                 is ItemResult.Existing -> result.file
                 ItemResult.InProgress -> null
-            })
+            }, folderProblem = (result as? ItemResult.Saved)?.problem)
         }
     }
 
@@ -468,7 +489,8 @@ internal class Downloads private constructor(private val app: Application) {
                                     ItemResult.InProgress -> null
                                 }
                                 updateDownload(id) {
-                                    val counted = if (result is ItemResult.Saved) it.copy(savedCount = it.savedCount + 1, doneSources = it.doneSources + index)
+                                    val counted = if (result is ItemResult.Saved) it.copy(savedCount = it.savedCount + 1, doneSources = it.doneSources + index,
+                                        folderProblem = result.problem ?: it.folderProblem)
                                         else it.copy(skippedCount = it.skippedCount + 1, doneSources = it.doneSources + index)
                                     if (file == null) return@updateDownload counted
                                     withFile(counted, file).copy(coverFile = if (index == 0) file.uri else it.coverFile)
@@ -596,7 +618,7 @@ internal class Downloads private constructor(private val app: Application) {
                 membership(source, options)?.let { addPlaylistTo(file, it) }
                 return ItemResult.Existing(file)
             }
-            return ItemResult.Saved(downloadItem(id, source, existing, options, onProgress, onDetails, onSaving))
+            return downloadItem(id, source, existing, options, onProgress, onDetails, onSaving).let { ItemResult.Saved(it.file, it.problem) }
         } finally {
             inFlight.update { it - key }
         }
@@ -665,9 +687,8 @@ internal class Downloads private constructor(private val app: Application) {
             }
             onSaving()
             try {
-                return ItemResult.Saved(withContext(Dispatchers.IO) {
-                    store.save(song, MediaKind.AUDIO, existing, options.relativePath, source.title)
-                })
+                return withContext(Dispatchers.IO) { store.save(song, MediaKind.AUDIO, existing, options.folder, source.title) }
+                    .let { ItemResult.Saved(it.file, it.problem) }
             } catch (e: MediaStoreSaver.ReplacementCleanupException) {
                 throw e
             } catch (e: IOException) {
@@ -687,6 +708,7 @@ internal class Downloads private constructor(private val app: Application) {
         val file = items.value.lastOrNull {
             it.kind == MediaKind.VIDEO && it.itemCount == 1 && it.saved != null && LinkParser.itemId(it.url) == videoId
         }?.saved ?: return ConversionFailure(Problem.VIDEO_GONE)
+        if (!withContext(Dispatchers.IO) { store.folderAvailable(file.uri) }) return ConversionFailure(Problem.VIDEO_FOLDER_GONE)
         val notAllowed = withContext(Dispatchers.IO) {
             try {
                 app.contentResolver.openFileDescriptor(file.uri, "r")?.close()
@@ -694,6 +716,9 @@ internal class Downloads private constructor(private val app: Application) {
             } catch (e: SecurityException) {
                 true
             } catch (e: IOException) {
+                false
+            } catch (e: RuntimeException) {
+                // Android's answer for a file that is gone from a chosen folder.
                 false
             }
         }
@@ -723,7 +748,7 @@ internal class Downloads private constructor(private val app: Application) {
         onProgress: (Float, Long, String) -> Unit,
         onDetails: (PreviewDetails) -> Unit,
         onSaving: () -> Unit,
-    ): MediaStoreSaver.Saved {
+    ): SavedFiles.Result {
         // A private working folder per video keeps parallel downloads and their FFmpeg steps apart. Its name
         // stays the same for an item that goes back to waiting, so yt-dlp continues the file it had begun.
         val itemId = LinkParser.itemId(source.url)
@@ -789,9 +814,9 @@ internal class Downloads private constructor(private val app: Application) {
             }
             onSaving()
             try {
-                // MediaStore adds a " (1)" style suffix if two saves pick the same name at once.
+                // Android adds a " (1)" style suffix if two saves pick the same name at once.
                 return withContext(Dispatchers.IO) {
-                    store.save(output, options.kind, replace, options.relativePath, source.title)
+                    store.save(output, options.kind, replace, options.folder, source.title)
                 }.also { saved = true }
             } catch (e: MediaStoreSaver.ReplacementCleanupException) {
                 throw e

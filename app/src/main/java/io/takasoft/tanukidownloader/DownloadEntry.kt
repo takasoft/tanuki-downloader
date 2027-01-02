@@ -117,6 +117,9 @@ internal fun DownloadEntry(
             for ((count, text) in listOf(item.namedCount to R.plurals.playlist_named, item.unnamedCount to R.plurals.playlist_unnamed)) {
                 if (count > 0) Text(pluralStringResource(text, count, count), style = MaterialTheme.typography.bodyMedium)
             }
+            item.folderProblem?.let {
+                Text(stringResource(it.text, words.folder(SaveFolders.default(item.kind).location)), style = MaterialTheme.typography.bodyMedium)
+            }
             item.problem?.let { problem ->
                 ErrorText(problem, item.errorDetail, MaterialTheme.colorScheme.error, report = {
                     val format = reportFormat(item.kind, item.videoQuality)
@@ -131,7 +134,7 @@ internal fun DownloadEntry(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (line in listOfNotNull(
                         saved?.let { stringResource(R.string.detail_file, it.displayName) },
-                        saved?.let { stringResource(R.string.detail_folder, it.location) },
+                        saved?.let { stringResource(R.string.detail_folder, words.folder(it.location)) },
                         saved?.resolution?.let { stringResource(R.string.detail_resolution, it) },
                         howAdded(item.source)?.let { stringResource(it) },
                         stringResource(R.string.detail_link, item.url),

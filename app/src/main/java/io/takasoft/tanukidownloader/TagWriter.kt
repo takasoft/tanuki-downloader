@@ -78,12 +78,12 @@ internal class TagWriter(private val context: Context, timeoutMs: Long = TimeUni
      * Adds [membership]'s line to the grouping tag of a file this app already saved, without
      * downloading it again. All other tags and the cover art are copied as they are. The file is
      * replaced only after the new copy reads back correctly, and [SavedFileRewriter] puts the original
-     * back if writing it fails or is cut off. Files the app can no longer write, for example after a
-     * reinstall, are skipped.
+     * back if writing it fails or is cut off. Files the app can't write, for example after a
+     * reinstall, are skipped, and so are files that it didn't save.
      */
     fun addPlaylist(saved: MediaStoreSaver.Saved, membership: PlaylistMembership, work: File): Result {
         val extension = saved.displayName.substringAfterLast('.', "")
-        if (extension.isEmpty()) return Result.SKIPPED
+        if (extension.isEmpty() || !saved.own) return Result.SKIPPED
         // A write that was cut off earlier must not become the source of the new copy.
         rewriter.recover()
         val original = File(work, "original.$extension")
@@ -104,8 +104,8 @@ internal class TagWriter(private val context: Context, timeoutMs: Long = TimeUni
         } catch (e: IOException) {
             Log.w(TAG, "could not write the updated tags back", e)
             Result.FAILED
-        } catch (e: SecurityException) {
-            Log.w(TAG, "no longer allowed to change ${saved.displayName}", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "not able to change ${saved.displayName}", e)
             Result.SKIPPED
         }
     }
@@ -119,7 +119,8 @@ internal class TagWriter(private val context: Context, timeoutMs: Long = TimeUni
         } != null
     } catch (e: FileNotFoundException) {
         false
-    } catch (e: SecurityException) {
+    } catch (e: RuntimeException) {
+        // No longer allowed, or gone from a chosen folder.
         false
     }
 

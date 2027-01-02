@@ -1,6 +1,8 @@
 package io.takasoft.tanukidownloader
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,15 +20,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,14 +35,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -51,29 +46,18 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Keeps folder edits that aren't saved yet while Android rebuilds the screen or stops the app. */
-internal val FolderDraftSaver: Saver<SaveFolders?, Any> = listSaver(
-    save = { draft -> draft?.let { listOf(it.audio, it.video, it.videoRoot.name) }.orEmpty() },
-    restore = { SaveFolders.fromPreferences(it[0], it[1], it[2]) },
-)
-
-/**
- * Every setting of the app on one page. Switches and choices are saved at once. The folders are text, so
- * they are only used after Save, and [folderDraft] holds the edits until then.
- *
- * The caller keeps the draft, because a link from another app closes this page to show what the link does.
- * The edits are still here when the user comes back.
- */
+/** Every setting of the app on one page. Each one is saved and used at once. */
 @Composable
 internal fun SettingsPage(
     state: UiState,
-    folderDraft: SaveFolders?,
-    onFolderDraft: (SaveFolders?) -> Unit,
-    onFolders: (SaveFolders) -> Unit,
+    /** Opens Android's folder picker for music or videos. */
+    onChooseFolder: (MediaKind) -> Unit,
+    onDefaultFolder: (MediaKind) -> Unit,
     onPreviewShared: (Boolean) -> Unit,
     onPreviewPasted: (Boolean) -> Unit,
     onPreviewSearch: (Boolean) -> Unit,
@@ -90,25 +74,11 @@ internal fun SettingsPage(
     onLanguage: (() -> Unit)?,
     onClose: () -> Unit,
 ) {
-    var leaving by rememberSaveable { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
-    val folders = (folderDraft ?: state.folders).trimmed()
-    val changed = folders != state.folders
-    val saveFolders = {
-        focus.clearFocus()
-        onFolders(folders)
-        onFolderDraft(null)
-    }
-    val close = {
-        onFolderDraft(null)
-        onClose()
-    }
-    val leave = { if (changed) leaving = true else close() }
-    BackHandler(onBack = leave)
+    BackHandler(onBack = onClose)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = leave) {
+            IconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             Text(stringResource(R.string.settings), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
@@ -134,8 +104,11 @@ internal fun SettingsPage(
             }
             HorizontalDivider()
             Section(stringResource(R.string.save_folders)) {
-                FolderSettings(state.folders, folderDraft ?: state.folders, changed, valid = folders.valid,
-                    onEdit = { onFolderDraft(it.takeIf { it != state.folders }) }, onSave = saveFolders)
+                Muted(stringResource(R.string.save_folders_text))
+                FolderRow(R.string.music, state, MediaKind.AUDIO, onChooseFolder, onDefaultFolder)
+                FolderRow(R.string.videos, state, MediaKind.VIDEO, onChooseFolder, onDefaultFolder)
+                // Android 10 lets the user pick any folder.
+                if (Build.VERSION.SDK_INT >= 30) Muted(stringResource(R.string.save_folders_limits))
             }
             HorizontalDivider()
             if (onLanguage != null) {
@@ -150,30 +123,6 @@ internal fun SettingsPage(
                 YtDlpVersion(state.ytDlpUpdate, onUpdateYtDlp)
             }
         }
-    }
-
-    if (leaving && changed) {
-        AlertDialog(
-            onDismissRequest = { leaving = false },
-            properties = roomyDialog(),
-            title = { Text(stringResource(R.string.leave_folders)) },
-            text = {
-                Text(if (folders.valid) stringResource(R.string.leave_folders_text, folders.relativePath(MediaKind.AUDIO), folders.relativePath(MediaKind.VIDEO))
-                    else stringResource(R.string.leave_folders_invalid), Modifier.verticalScroll(rememberScrollState()))
-            },
-            confirmButton = {
-                if (folders.valid) {
-                    TextButton(onClick = {
-                        saveFolders()
-                        onClose()
-                    }) { Text(stringResource(R.string.save)) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { leaving = false }) { Text(stringResource(R.string.keep_editing)) }
-                TextButton(onClick = close) { Text(stringResource(R.string.dont_save)) }
-            },
-        )
     }
 }
 
@@ -233,44 +182,30 @@ private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSel
     }
 }
 
-/** [saved] is what downloads use now, and [edited] is what the fields show. */
+@Composable
+private fun Muted(text: String) =
+    Text(text, Inset, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+
+/** Where new music or videos go, and how to change that. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolderSettings(
-    saved: SaveFolders,
-    edited: SaveFolders,
-    changed: Boolean,
-    valid: Boolean,
-    onEdit: (SaveFolders) -> Unit,
-    onSave: () -> Unit,
-) {
-    val inset = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(stringResource(R.string.save_folders_now, saved.relativePath(MediaKind.AUDIO), saved.relativePath(MediaKind.VIDEO)), modifier = inset)
-    Text(stringResource(R.string.save_folders_text), inset, muted, style = MaterialTheme.typography.bodyMedium)
-    FolderField(stringResource(R.string.subfolder, saved.root(MediaKind.AUDIO)), edited.audio) { onEdit(edited.copy(audio = it)) }
-    Text(stringResource(R.string.save_videos_in), modifier = inset)
-    Chips(VideoRoot.entries, edited.videoRoot, VideoRoot::directory) { onEdit(edited.copy(videoRoot = it)) }
-    FolderField(stringResource(R.string.subfolder, edited.videoRoot.directory), edited.video) { onEdit(edited.copy(video = it)) }
-    if (changed && valid) {
-        Text(stringResource(R.string.folders_not_saved), inset.semantics { liveRegion = LiveRegionMode.Polite }, muted,
-            style = MaterialTheme.typography.bodyMedium)
+private fun FolderRow(@StringRes title: Int, state: UiState, kind: MediaKind, onChoose: (MediaKind) -> Unit, onDefault: (MediaKind) -> Unit) {
+    val name = stringResource(title)
+    val words = rememberWords()
+    val folder = state.folders.of(kind)
+    val default = SaveFolders.default(kind)
+    Explained(name, words.folder(folder.location), Inset)
+    state.folderNotes[kind]?.let { note ->
+        Text(stringResource(note.text, words.folder(default.location)), Inset.semantics { liveRegion = LiveRegionMode.Polite },
+            if (note.wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
-    FlowRow(inset.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Button(onClick = onSave, enabled = changed && valid) { Text(stringResource(R.string.save)) }
-        if (changed) TextButton(onClick = { onEdit(saved) }) { Text(stringResource(R.string.undo_changes)) }
-        TextButton(onClick = { onEdit(SaveFolders()) }, enabled = edited != SaveFolders()) { Text(stringResource(R.string.use_defaults)) }
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Both rows have the same buttons, so TalkBack also says which row they are for.
+        OutlinedButton(onClick = { onChoose(kind) }, modifier = Modifier.semantics { stateDescription = name }) { Text(stringResource(R.string.choose_folder)) }
+        if (folder != default) {
+            TextButton(onClick = { onDefault(kind) }, modifier = Modifier.semantics { stateDescription = name }) { Text(stringResource(R.string.use_default_folder)) }
+        }
     }
-}
-
-@Composable
-private fun FolderField(label: String, value: String, onChange: (String) -> Unit) {
-    val valid = DownloadNames.validFolder(value.trim())
-    OutlinedTextField(
-        value, onChange, label = { Text(label) }, singleLine = true, isError = !valid,
-        supportingText = if (valid) null else { { Text(stringResource(R.string.folder_error)) } },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

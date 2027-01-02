@@ -66,7 +66,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -92,6 +91,9 @@ class MainActivity : ComponentActivity() {
     /** Counts taps on the progress notification. */
     private val queueRequests = MutableStateFlow(0)
     private val askForNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // One for each kind, so the answer finds its way also when Android stopped the app behind the picker.
+    private val pickMusicFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { tree -> vm.chooseFolder(MediaKind.AUDIO, tree) } }
+    private val pickVideoFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { tree -> vm.chooseFolder(MediaKind.VIDEO, tree) } }
     private val updates by lazy { Updates.get(this) }
     private val androidScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { updates.screenClosed() }
 
@@ -152,7 +154,6 @@ class MainActivity : ComponentActivity() {
                         if (update.news && update.newsNotes.isNotEmpty() && vm.showNews()) updates.newsShown()
                     }
                     val playlist = state.playlist
-                    var folderDraft by rememberSaveable(stateSaver = FolderDraftSaver) { mutableStateOf(null) }
                     // Keeps the main screen's own state, such as opened entries, while a page covers it.
                     val screens = rememberSaveableStateHolder()
                     LaunchedEffect(state.settingsOpen) {
@@ -180,9 +181,8 @@ class MainActivity : ComponentActivity() {
                     } else if (state.settingsOpen) screens.SaveableStateProvider("settings") {
                         SettingsPage(
                             state = state,
-                            folderDraft = folderDraft,
-                            onFolderDraft = { folderDraft = it },
-                            onFolders = vm::setFolders,
+                            onChooseFolder = ::pickFolder,
+                            onDefaultFolder = vm::useDefaultFolder,
                             onPreviewShared = vm::setPreviewShared,
                             onPreviewPasted = vm::setPreviewPasted,
                             onPreviewSearch = vm::setPreviewSearch,
@@ -267,6 +267,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Downloads.get(this).wifi.visible = true
+        vm.checkFolders()
         updates.opened()
     }
 
@@ -296,6 +297,15 @@ class MainActivity : ComponentActivity() {
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "Android has no screen for $screen", e)
             updates.screenClosed()
+        }
+    }
+
+    private fun pickFolder(kind: MediaKind) {
+        try {
+            (if (kind == MediaKind.AUDIO) pickMusicFolder else pickVideoFolder).launch(ChosenFolders.pickerStart(vm.state.value.folders.of(kind), kind))
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "Android has no folder picker", e)
+            toast(getString(R.string.no_folder_picker))
         }
     }
 
@@ -595,8 +605,8 @@ internal fun DownloaderScreen(
                         )
                     }
                 }
-                val location = state.folders.relativePath(state.kind)
-                Text(stringResource(R.string.save_to, location), style = MaterialTheme.typography.bodySmall)
+                val folder = if (state.folderNotes[state.kind] == FolderNote.GONE) SaveFolders.default(state.kind) else state.folders.of(state.kind)
+                Text(stringResource(R.string.save_to, rememberWords().folder(folder.location)), style = MaterialTheme.typography.bodySmall)
                 Row(
                     Modifier.toggleable(state.overwrite, role = Role.Checkbox, onValueChange = onOverwrite)
                         .padding(vertical = 8.dp),

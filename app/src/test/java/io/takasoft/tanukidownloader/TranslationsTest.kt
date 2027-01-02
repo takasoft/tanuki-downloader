@@ -30,7 +30,7 @@ class TranslationsTest {
     @Test fun textsAreTranslated() {
         val names = setOf("yt_dlp", "yt_dlp_version")
         val spanish = names + setOf("app_name", "format_audio", "format_video", "format_video_plain", "audio_file", "video_file", "video_in_quality",
-            "length_minutes", "length_hours", "two_sentences")
+            "length_minutes", "length_hours", "two_sentences", "videos")
         val (english, japanese, other) = FileWords.all.map { it.strings }
         assertEquals(names, english.keys.filter { english[it] == japanese[it] }.toSet())
         assertEquals(spanish, english.keys.filter { english[it] == other[it] }.toSet() - "update_progress")

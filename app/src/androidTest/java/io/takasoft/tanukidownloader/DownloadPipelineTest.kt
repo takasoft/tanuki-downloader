@@ -262,8 +262,8 @@ class DownloadPipelineTest {
 
     private fun checkCustomSave(store: MediaStoreSaver, original: MediaStoreSaver.Saved, source: File, id: String) {
         val subfolder = "${SaveFolders.DEFAULT_SUBFOLDER}/Test/${UUID.randomUUID()}"
-        // Custom videos keep the Movies root, which also covers the non-Downloads insert path.
-        val root = if (original.kind == MediaKind.VIDEO) VideoRoot.MOVIES.directory else SaveFolders().root(original.kind)
+        // The defaults are in Music and Movies, so this is the other folder that both kinds can go to.
+        val root = SaveFolders.DOWNLOAD
         val saved = store.save(source, original.kind, relativePath = "$root/$subfolder", title = "Custom title")
         try {
             val initial = checkNotNull(store.findSaved(saved.uri))
@@ -310,7 +310,7 @@ class DownloadPipelineTest {
 
     @Test
     fun videoDownloadIsSavedToDownload() =
-        downloadAndSave(VIDEO_CLIP, MediaKind.VIDEO, "mp4", "Download/${SaveFolders.DEFAULT_SUBFOLDER}")
+        downloadAndSave(VIDEO_CLIP, MediaKind.VIDEO, "mp4", "Movies/${SaveFolders.DEFAULT_SUBFOLDER}")
 
     /**
      * YouTube serves most videos as separate picture and sound files, which FFmpeg puts together in one

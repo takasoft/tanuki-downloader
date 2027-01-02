@@ -27,13 +27,6 @@ class LogicTest {
         }
     }
 
-    @Test fun saveFolderPreferencesFallBackToDefaults() {
-        val defaults = SaveFolders("TanukiDownloader", "TanukiDownloader", VideoRoot.DOWNLOAD)
-        assertEquals(defaults, SaveFolders.fromPreferences(null, null, null))
-        assertEquals(SaveFolders("", "Clips", VideoRoot.MOVIES), SaveFolders.fromPreferences("", "Clips", "MOVIES"))
-        assertEquals(VideoRoot.DOWNLOAD, SaveFolders.fromPreferences("a", "b", "SOMEWHERE").videoRoot)
-    }
-
     @Test fun customTitlePreservesTheVideoIdAndFileExtension() {
         val name = DownloadNames.renamedFile("Original [A_bCdeFgHij] (2).m4a", " Quiet Night ")
         assertEquals("Quiet Night [A_bCdeFgHij].m4a", name)

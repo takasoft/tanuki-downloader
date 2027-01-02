@@ -271,13 +271,10 @@ class DownloadJourneyTest : Journey() {
         val tag = Fixtures.tag()
         val folder = "GateSongs/$tag"
         val id = song("Folder Artist - Folder $tag")
+        // As the app keeps a folder in Music that was picked. ChosenFolderJourneyTest picks folders on the screen.
+        context.getSharedPreferences("download_settings", 0).edit().putString("save_folder_audio", "Music/$folder").commit()
         launch()
         ui.select("Audio (M4A)")
-        openSettings()
-        ui.scrollTo("Music subfolder")
-        ui.enterText("Music subfolder", folder)
-        ui.clickAfterScrolling("Save")
-        closeSettings()
         ui.scrollTo("Save to: Music/$folder")
         share("https://youtu.be/$id")
         assertEquals("Music/$folder", awaitSaved(MediaKind.AUDIO, id).location)
@@ -287,9 +284,8 @@ class DownloadJourneyTest : Journey() {
         launch()
         ui.scrollTo("Save to: Music/$folder")
         openSettings()
-        ui.scrollTo("Music subfolder")
-        ui.findLabel(folder, editable = true)
-        closeSettings()
+        ui.scrollTo("Music/$folder")
+        ui.scrollTo("Use default folder")
     }
 
     /** One broken playlist item doesn't stop the others, and the row says how many failed and why. */

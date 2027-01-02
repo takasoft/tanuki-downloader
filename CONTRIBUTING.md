@@ -81,6 +81,18 @@ Some tests only run when asked for, with `adb shell am instrument -e <name> <val
 - `-e playlistRuns 20` with `PlaylistCompletionTest` downloads a three-item playlist 20 times to
   look for rare stalls. Without it, the test runs once.
 
+The small emulator image has no folder picker, so the gate there skips the tests for folders that the user chose. After a change
+to saving, finding, or changing files, run them on a second emulator with a larger image and an SD card, and stop it afterwards:
+
+```sh
+sdkmanager "system-images;android-35;google_apis;x86_64"
+avdmanager create avd --name TanukiFolders --device pixel_7 --package "system-images;android-35;google_apis;x86_64" --sdcard 512M
+python scripts/release_gate.py --avd TanukiFolders --serial emulator-5566 --tests ChosenFolderJourneyTest,KilledFolderSaveTest
+```
+
+The SD card test fills the card, takes it out, and puts it back. The app also supports Android 10 and 11, where pickers and folder
+access differ. The `default` images of `android-29` and `android-30` have a picker too.
+
 The tests for downloads that wait for Wi-Fi switch the device's Wi-Fi off and on, so don't run them on a phone that is
 connected through wireless debugging. On the emulator, which has no access point for mobile data, they add one and
 remove it again. One of them restarts the emulator.
@@ -132,6 +144,9 @@ from native speakers are very welcome.
 | Tags | タグ | etiquetas |
 | Link | リンク | enlace |
 | Folder | フォルダ | carpeta |
+| Default folder | 初期設定のフォルダ | carpeta predeterminada |
+| SD card | SDカード | tarjeta SD |
+| USB drive | USBドライブ | unidad USB |
 | Settings | 設定 | ajustes |
 | Update | 更新 | actualizar, actualización |
 | Phone | スマートフォン | teléfono |

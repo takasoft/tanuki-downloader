@@ -344,7 +344,7 @@ class UpdateJourneyTest : Journey() {
         onMain { resume() }
         awaitSaved(MediaKind.AUDIO, id)
         assertFalse("something ran, so it can't be paused", onMain { add("https://youtu.be/$id", listOf(DownloadSource("https://youtu.be/$id", null)),
-            DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, "Music/TanukiDownloader"), LinkSource.SHARED); pause() })
+            DownloadOptions(MediaKind.AUDIO, VideoQuality.AUTO, false, SaveFolder("Music/TanukiDownloader")), LinkSource.SHARED); pause() })
         ui.waitFor("the second one to end") { Unit.takeIf { onMain { !busy } } }
     }
 

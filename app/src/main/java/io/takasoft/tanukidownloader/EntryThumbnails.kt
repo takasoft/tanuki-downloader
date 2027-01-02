@@ -43,7 +43,7 @@ internal object EntryThumbnails {
     suspend fun load(context: Context, file: Uri?, picture: String?, width: Int, height: Int): Bitmap? {
         val own = file?.let {
             withContext(files) {
-                find(it.toString(), width) { context.contentResolver.loadThumbnail(it, Size(width, height), null) }
+                find(it.toString(), width) { SavedPictures.load(context, it, Size(width, height)) }
             }
         }
         if (own != null || picture == null) return own

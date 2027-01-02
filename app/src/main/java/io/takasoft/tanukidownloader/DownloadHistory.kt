@@ -45,6 +45,7 @@ internal data class DownloadRecord(
     val doneSources: Set<Int> = emptySet(),
     val namedCount: Int = 0,
     val unnamedCount: Int = 0,
+    val folderProblem: FolderProblem? = null,
 )
 
 /** The fields of [MediaStoreSaver.Saved], with the content URI as a string. */
@@ -60,6 +61,7 @@ internal data class SavedFileRecord(
     val resolution: String?,
     val durationMs: Long? = null,
     val sizeBytes: Long? = null,
+    val own: Boolean = true,
 )
 
 /**
@@ -154,6 +156,7 @@ internal object DownloadHistory {
         .putOpt("doneSources", doneSources.takeIf { it.isNotEmpty() }?.let { JSONArray(it.sorted()) })
         .putOpt("namedCount", namedCount.takeIf { it > 0 })
         .putOpt("unnamedCount", unnamedCount.takeIf { it > 0 })
+        .putOpt("folderProblem", folderProblem?.name)
 
     private fun JSONObject.toRecord(): DownloadRecord {
         val kind = enumValue<MediaKind>(getString("kind")) ?: throw JSONException("Unknown kind")
@@ -192,6 +195,7 @@ internal object DownloadHistory {
             doneSources = optJSONArray("doneSources")?.let { list -> (0 until list.length()).map(list::getInt).toSet() }.orEmpty(),
             namedCount = optInt("namedCount"),
             unnamedCount = optInt("unnamedCount"),
+            folderProblem = enumValue<FolderProblem>(text("folderProblem")),
         )
     }
 
@@ -200,7 +204,8 @@ internal object DownloadHistory {
         .putOpt("named", named.takeIf { it.isNotEmpty() }?.toJson())
         .put("videoQuality", options.quality.name)
         .put("overwrite", options.overwrite)
-        .put("relativePath", options.relativePath)
+        .put("relativePath", options.folder.location)
+        .putOpt("tree", options.folder.tree)
         .putOpt("playlistTitle", options.playlistTitle)
 
     private fun List<DownloadSource>.toJson() = JSONArray().also { list ->
@@ -224,7 +229,7 @@ internal object DownloadHistory {
             kind = kind,
             quality = enumValue<VideoQuality>(optString("videoQuality")) ?: VideoQuality.AUTO,
             overwrite = optBoolean("overwrite"),
-            relativePath = getString("relativePath"),
+            folder = SaveFolder(getString("relativePath"), text("tree")),
             playlistTitle = text("playlistTitle"),
         ), named)
     }
@@ -241,6 +246,7 @@ internal object DownloadHistory {
         .putOpt("resolution", resolution)
         .putOpt("durationMs", durationMs)
         .putOpt("sizeBytes", sizeBytes)
+        .putOpt("own", false.takeIf { !own })
 
     private fun JSONObject.toFile(): SavedFileRecord =
         SavedFileRecord(
@@ -255,6 +261,7 @@ internal object DownloadHistory {
             resolution = text("resolution"),
             durationMs = number("durationMs"),
             sizeBytes = number("sizeBytes"),
+            own = optBoolean("own", true),
         )
 
     /** An optional string. org.json's optString turns a missing value into "" and null into "null". */
@@ -318,12 +325,12 @@ internal fun DownloadItem.toRecord() = DownloadRecord(
     request = request, phase = phase, note = note, problem = problem, errorDetail = errorDetail,
     file = saved?.let {
         SavedFileRecord(it.uri.toString(), it.displayName, it.mimeType, it.location, it.kind, it.title, it.artist,
-            it.album, it.resolution, it.durationMs, it.sizeBytes)
+            it.album, it.resolution, it.durationMs, it.sizeBytes, it.own)
     },
     fileMissing = fileMissing, savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount,
     createdAt = createdAt, finishedAt = finishedAt, errorStep = errorStep, source = source, pageTitle = pageTitle,
     channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
-    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
+    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount, folderProblem = folderProblem,
 )
 
 internal fun DownloadRecord.toItem() = DownloadItem(
@@ -331,10 +338,10 @@ internal fun DownloadRecord.toItem() = DownloadItem(
     note = note, problem = problem, errorDetail = errorDetail, errorStep = errorStep,
     saved = file?.let {
         MediaStoreSaver.Saved(Uri.parse(it.uri), it.displayName, it.mimeType, it.location, it.kind, it.title,
-            it.artist, it.album, it.resolution, it.durationMs, it.sizeBytes)
+            it.artist, it.album, it.resolution, it.durationMs, it.sizeBytes, it.own)
     },
     savedCount = savedCount, skippedCount = skippedCount, failedCount = failedCount, title = title,
     request = request, fileMissing = fileMissing, createdAt = createdAt, finishedAt = finishedAt, source = source,
     pageTitle = pageTitle, channel = channel, durationMs = durationMs, sizeBytes = sizeBytes, onWifi = onWifi,
-    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount,
+    doneSources = doneSources, namedCount = namedCount, unnamedCount = unnamedCount, folderProblem = folderProblem,
 )

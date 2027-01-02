@@ -42,6 +42,9 @@ internal object TestHooks {
     /** Changes the arguments of the app's own FFmpeg steps, so tests can make one slow or run without end. */
     @Volatile var ffmpegArguments: ((List<String>) -> List<String>)? = null
 
+    /** Called when half of a file is written into a chosen folder. Tests kill the process there, or take the folder away. */
+    @Volatile var onFolderSaveHalfway: (() -> Unit)? = null
+
     /**
      * Called at each point of writing new tags into an already saved file. Tests throw or kill the
      * process there to check that the original comes back.

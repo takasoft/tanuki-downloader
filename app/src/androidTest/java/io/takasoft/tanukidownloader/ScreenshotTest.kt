@@ -151,6 +151,9 @@ class ScreenshotTest {
             ui.click(context.getString(R.string.settings))
             ui.findLabel("Shared from other apps")
             capture("6-settings")
+            // The whole section fits once the one after it is on screen.
+            ui.scrollTo("Language")
+            capture("6-settings-folders")
             ui.scrollTo("Update yt-dlp now")
             capture("7-settings-more")
             ui.click("Back")
