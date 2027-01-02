@@ -63,11 +63,15 @@ class DownloadEntryJourneyTest : Journey() {
 
         fun check() {
             scrollToText(Regex("^2 items · 0:07 · [\\d.]+ .?B · Audio \\(M4A\\)$"))
-            scrollToText(Regex("^Pasted link · "))
+            scrollToText(Regex("^youtube\\.com · "))
+            // How it was added is in the details. The newest entry comes first, and an open one has another button.
+            ui.clickAfterScrolling("Show details")
+            ui.scrollTo("Pasted link")
             ui.scrollTo("Detail Song $tag")
             ui.scrollTo("Detail Artist")
             scrollToText(Regex("^0:07 · [\\d.]+ .?B · Audio \\(M4A\\)$"))
-            scrollToText(Regex("^Shared link · "))
+            ui.clickAfterScrolling("Show details")
+            ui.scrollTo("Shared link")
             ui.scrollTo("Detail Video $tag")
             scrollToText(Regex("^0:05 · [\\d.]+ .?B · 360p$"))
         }
@@ -113,7 +117,7 @@ class DownloadEntryJourneyTest : Journey() {
 
     /**
      * Entries saved by the first release have no source, length, or size. The app fills in the length
-     * and size from the files at the next start and saves them. The source stays unknown and isn't shown.
+     * and size from the files at the next start and saves them. How they were added stays unknown and isn't shown.
      */
     @Test
     fun anOldHistoryIsFilledInFromTheSavedFiles() {
@@ -147,9 +151,42 @@ class DownloadEntryJourneyTest : Journey() {
         assertTrue(filled.all { it.source == null })
     }
 
+    /** The preview and every entry name the site, also a converted song, a playlist, and an entry from the first release. */
+    @Test
+    fun thePreviewAndEveryEntryNameTheSite() {
+        val tag = Fixtures.tag()
+        fun entry(name: String, url: String, source: LinkSource?, count: Int = 1) = DownloadItem(name, url, MediaKind.AUDIO, count, phase = Phase.Cancelled,
+            title = "$name $tag", source = source, createdAt = 1, finishedAt = 2)
+        val entries = listOf(
+            entry("Oldest", "https://www.youtube.com/watch?v=${Fixtures.videoId()}", null) to "youtube.com · ",
+            entry("List", "My list music.youtube.com/playlist?list=PL$tag", LinkSource.PASTED, count = 2) to "youtube.com · ",
+            entry("Elsewhere", "https://www.videos.example/clips/$tag", LinkSource.SHARED) to "videos.example · ",
+            entry("Converted", "https://www.youtube.com/watch?v=${Fixtures.videoId()}", LinkSource.CONVERTED) to "youtube.com · From video · ",
+        )
+        DownloadHistoryStore(history).write(entries.map { (item, _) -> item.toRecord() })
+        launch()
+        for ((item, start) in entries.reversed()) {
+            ui.waitFor("${item.title} with $start") {
+                val all = ui.nodes()
+                // The texts of an entry are all in its card.
+                val card = all.firstOrNull { it.isVisibleToUser && it.text?.toString() == item.title }?.parent
+                card?.let(ui::descendants)?.firstOrNull { node -> node.text?.let { it.startsWith(start) && it.drop(start.length).any(Char::isDigit) } == true }
+                    ?: run {
+                        all.firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        null
+                    }
+            }
+        }
+        finishActivities()
+        launch()
+        ui.pasteLink("https://music.youtube.com/watch?v=${Fixtures.videoId()}")
+        // The entries have their dates after it, so this is the preview.
+        ui.findLabel("youtube.com")
+    }
+
     /**
      * A shared link starts while the list is scrolled far down. Its entry comes on screen by itself with
-     * its title, source, and Cancel. Sharing it again adds nothing and says so.
+     * its title, site, and Cancel. Sharing it again adds nothing and says so.
      */
     @Test
     fun aSharedLinksEntryComesOnScreenAndASecondShareSaysSo() {
@@ -165,7 +202,7 @@ class DownloadEntryJourneyTest : Journey() {
             // Nothing here scrolls, so the app has to.
             ui.waitFor("the new entry on screen", timeoutMs = 90_000) {
                 val shown = ui.nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
-                Unit.takeIf { "Shown Artist - Shown $tag" in shown && "Shared link" in shown && "Cancel" in shown }
+                Unit.takeIf { "Shown Artist - Shown $tag" in shown && "youtube.com" in shown && "Cancel" in shown }
             }
             ui.scrollTo("Old entry 0 $tag", timeoutMs = 60_000)
             share("https://youtu.be/$id")

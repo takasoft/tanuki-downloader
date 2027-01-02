@@ -112,10 +112,9 @@ class LogicTest {
     }
 
     @Test fun aLinkIsNeverRejectedForMissingHttps() {
-        assertEquals("Paste a YouTube link first.", invalid(""))
-        assertEquals("Paste a YouTube link first.", invalid("\u200B \uFEFF"))
+        assertEquals("Paste a link first.", invalid(""))
+        assertEquals("Paste a link first.", invalid("\u200B \uFEFF"))
         assertTrue(invalid("just words").startsWith("There's no link"))
-        assertTrue(invalid("https://vimeo.com/1").startsWith("Only YouTube"))
     }
 
     @Test fun acceptsSharedPlaylistLinksFromYoutubeAndYoutubeMusic() {
@@ -125,9 +124,8 @@ class LogicTest {
         }
     }
 
-    @Test fun rejectsMalformedPlaylistLinksOtherSitesAndJunk() {
+    @Test fun rejectsMalformedPlaylistLinksAndJunk() {
         assertTrue(invalid("https://www.youtube.com/playlist?list=").contains("missing its playlist ID"))
-        assertTrue(invalid("https://vimeo.com/123").startsWith("Only YouTube"))
         assertTrue(invalid("https://www.youtube.com/@channel").contains("video or playlist"))
         assertTrue(invalid("just words").startsWith("There's no link"))
         assertTrue(invalid(null).startsWith("Paste"))
@@ -316,7 +314,7 @@ class LogicTest {
         val typed = link.indices.map { link.substring(0, it + 1) }
         assertTrue(typed.zipWithNext().none { (before, after) -> LinkInput.pastedLink(before, after) })
         assertTrue(!LinkInput.pastedLink("", "lofi hip hop"))
-        assertTrue("other sites don't start", !LinkInput.pastedLink("", "https://vimeo.com/123"))
+        assertTrue("another site", LinkInput.pastedLink("", "https://videos.example/123"))
         assertTrue("deleting text doesn't start", !LinkInput.pastedLink("$link x", link))
         assertEquals(LinkInput.Action.SEARCH, LinkInput.action("lofi hip hop"))
         assertEquals(LinkInput.Action.DOWNLOAD, LinkInput.action(link))
@@ -325,6 +323,53 @@ class LogicTest {
         assertEquals("a", LinkInput.inserted("aa", "aaa"))
         assertTrue(LinkInput.pressedEnter("lofi piano", "lofi piano\n"))
         assertTrue("a pasted multi-line list is not Enter", !LinkInput.pressedEnter("", "$link\n"))
+    }
+
+    private val linkPairs = listOf(
+        "https://youtu.be/dQw4w9WgXcQ" to "https://youtu.be/2MHsDNV9lgY",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ" to "https://www.youtube.com/playlist?list=PL1",
+        "https://videos.example/clips/holiday" to "https://videos.example/clips/evening",
+        "https://one.example/a" to "https://two.example/b",
+    )
+
+    /** Select all and paste: the whole text is known to be replaced, however alike the links are. */
+    @Test fun aLinkPastedOverAnotherOneCounts() {
+        val alike = listOf("https://videos.example/101" to "https://videos.example/102", "https://videos.example/1" to "https://videos.example/123",
+            "https://videos.example/123" to "https://videos.example/1")
+        for ((old, new) in linkPairs + alike) {
+            assertTrue(new, LinkInput.pastedLink(old, new, LinkInput.Before(0, old.length)))
+            // Only the link in a longer text is selected.
+            assertTrue(new, LinkInput.pastedLink("See $old now", "See $new now", LinkInput.Before(4, 4 + old.length)))
+        }
+    }
+
+    /** Some keyboards leave what both links share and only replace the rest, without a selection. */
+    @Test fun aKeyboardThatInsertsOnlyTheDifferingPartCounts() {
+        for ((old, new) in linkPairs) {
+            assertTrue(new, LinkInput.pastedLink(old, new))
+            assertTrue(new, LinkInput.pastedLink("See $old now", "See $new now", LinkInput.Before(7, 7)))
+        }
+    }
+
+    @Test fun editingALinkOpensNothing() {
+        val link = "https://videos.example/clips/holiday"
+        fun edit(new: String, before: LinkInput.Before = LinkInput.Before(), old: String = link) = LinkInput.pastedLink(old, new, before)
+        // One character: added, replaced, deleted, and typed over a selection.
+        assertFalse(edit("${link}s"))
+        assertFalse(edit(link.replace("holiday", "holidaz")))
+        assertFalse(edit(link.dropLast(1)))
+        assertFalse(edit("h", LinkInput.Before(0, link.length)))
+        assertFalse(edit(link.replace("holiday", "x"), LinkInput.Before(link.length - 7, link.length)))
+        // A word, a part of the link, or nothing in place of the selection.
+        assertFalse(edit(link.replace("holiday", "evening"), LinkInput.Before(link.length - 7, link.length)))
+        assertFalse(edit("lofi piano", LinkInput.Before(0, link.length)))
+        assertFalse(edit(link.removeSuffix("/holiday"), LinkInput.Before(link.length - 8, link.length)))
+        // An autocorrection ends a composition, and taking it back changes a few letters without one.
+        assertFalse(edit("https://videos.example/evening ", LinkInput.Before(composing = true), old = "https://videos.example/holiday"))
+        assertFalse(edit("https://videos.example/teh", old = "https://videos.example/the "))
+        // Only finishing a link, and words that aren't one.
+        assertFalse(edit("https://youtu.be/dQw4w9WgXcQ", old = "https://youtu.be/dQw4"))
+        assertFalse(edit("lofi evening songs", old = "lofi holiday songs"))
     }
 
     @Test fun parallelSlotsStartWorkInArrivalOrderAndCanBeResized() = runBlocking {
@@ -373,7 +418,7 @@ class LogicTest {
         val text = """
             Mix for tonight:
             https://youtu.be/aaaaaaaaaaa?si=x,
-            https://vimeo.com/123
+            https://user:word@videos.example/123
             https://www.youtube.com/playlist?list=PL1
             https://www.youtube.com/@channel
             https://music.youtube.com/watch?v=bbbbbbbbbbb&list=PL2
@@ -388,7 +433,7 @@ class LogicTest {
         ), plan.urls)
         val notices = plan.skipped.map { "${it.link}: ${english.text(it.reason)}" }
         assertEquals(5, notices.size)
-        assertTrue(notices[0].startsWith("https://vimeo.com/123: Only YouTube"))
+        assertTrue(notices[0].endsWith("This app doesn't sign in."))
         assertTrue(notices[1].contains("Paste the playlist on its own"))
         assertTrue(notices[2].contains("video or playlist"))
         assertTrue(notices[3].contains("Duplicate"))
@@ -400,7 +445,7 @@ class LogicTest {
         assertTrue(!DownloadBatch.isBatch("Great song https://youtu.be/abc"))
         assertTrue(!DownloadBatch.isBatch("https://www.youtube.com/playlist?list=PL1"))
         assertTrue(!DownloadBatch.isBatch(null))
-        val rejected = DownloadBatch.plan("https://vimeo.com/1 https://example.com/2")
+        val rejected = DownloadBatch.plan("https://www.youtube.com/@one https://consent.youtube.com/2")
         assertTrue(rejected.urls.isEmpty())
         assertTrue(english.text(rejected.result()).startsWith("Nothing was queued. Skipped 2:"))
         // Downloading a link whose video only waits starts that entry. Adding it again is a duplicate.

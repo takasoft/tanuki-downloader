@@ -56,18 +56,23 @@ internal fun LinkPreviewCard(
     preview: LinkPreview,
     kind: MediaKind,
     queued: Boolean,
+    onThumbnailFailed: (url: String) -> Unit = {},
     report: (suspend (problem: Problem, detail: String?) -> String)? = null,
 ) {
+    val site = remember(preview.url) { LinkParser.shownSite(preview.url) }
+    // Another site has no quick first look, so a page that can't be read never gets a title.
+    val siteIsTitle = preview.site != null && preview.title == null && !preview.loadingDetails
     Card(Modifier.fillMaxWidth().testTag("linkPreview")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, stringResource(R.string.video_thumbnail)) }
+                preview.thumbnailUrl?.let { RemoteThumbnail(it, 144.dp, stringResource(R.string.video_thumbnail), onThumbnailFailed) }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(preview.title ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
+                    Text(preview.title ?: site?.takeIf { siteIsTitle } ?: stringResource(R.string.loading_title), style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("previewTitle"))
-                    preview.channel?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Some pages give the site's name as the channel.
+                    for (line in listOfNotNull(preview.channel?.takeIf { it != site }, site?.takeUnless { siteIsTitle })) {
+                        Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val facts = listOfNotNull(
                         preview.durationSeconds?.let(LinkPreviews::duration),
@@ -99,7 +104,9 @@ internal fun LinkPreviewCard(
                 Column(Modifier.testTag("previewError")) {
                     ErrorText(error, preview.errorDetail, MaterialTheme.colorScheme.error,
                         report = report?.let { { it(error, preview.errorDetail) } })
-                    Text(stringResource(R.string.try_download_anyway), style = MaterialTheme.typography.bodySmall)
+                    if (preview.worthTrying) {
+                        Text(stringResource(R.string.try_download_anyway), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
@@ -153,7 +160,7 @@ private fun Description(text: String) {
 
 /** A small 16:9 thumbnail from the web, with a plain box until it loads or when it can't. */
 @Composable
-internal fun RemoteThumbnail(url: String, width: Dp, description: String?) {
+internal fun RemoteThumbnail(url: String, width: Dp, description: String?, onFailed: (url: String) -> Unit = {}) {
     BoxWithConstraints(
         Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -162,6 +169,7 @@ internal fun RemoteThumbnail(url: String, width: Dp, description: String?) {
         var image by remember(url) { mutableStateOf(RemoteThumbnails.cached(url)) }
         LaunchedEffect(url, px) {
             if (image == null) image = RemoteThumbnails.load(url, px)
+            if (image == null) onFailed(url)
         }
         image?.let {
             Image(it.asImageBitmap(), contentDescription = description, contentScale = ContentScale.Crop,

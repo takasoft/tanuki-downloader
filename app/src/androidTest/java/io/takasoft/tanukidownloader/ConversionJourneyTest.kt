@@ -70,7 +70,7 @@ class ConversionJourneyTest : Journey() {
             ui.scrollTo("Tone Song $tag")
             ui.scrollTo("Tone Artist")
             scrollToText(Regex("^0:06 · [\\d.]+ .?B · Audio \\(M4A\\)$"))
-            scrollToText(Regex("^From video · "))
+            scrollToText(Regex("^youtube\\.com · From video · "))
             // The song is the newest entry, so its buttons come first.
             ui.clickAfterScrolling("Play")
             pickPlayer("Test player B", "Just once")
@@ -85,8 +85,8 @@ class ConversionJourneyTest : Journey() {
         // Both entries are still there after a restart, and only the video can be converted.
         finishActivities()
         launch()
-        scrollToText(Regex("^From video · "))
-        scrollToText(Regex("^Shared link · "))
+        scrollToText(Regex("^youtube\\.com · From video · "))
+        scrollToText(Regex("^youtube\\.com · (?!From video)"))
         ui.scrollTo("Convert to audio")
         assertEquals(listOf(LinkSource.SHARED, LinkSource.CONVERTED), DownloadHistoryStore(history).read().map { it.source })
     }

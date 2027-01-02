@@ -4,7 +4,8 @@
 
 A free, open source Android app that saves videos and music from links you have permission to
 download. Paste a link, share one from another app, or search, then save the video as MP4 or
-the audio as M4A with clean tags.
+the audio as M4A with clean tags. It works best with YouTube, and with many other sites too (see
+[Other sites](#other-sites)).
 
 Tanuki Downloader is a downloader only. Finished files open or share in the music or video app
 you already use.
@@ -20,7 +21,7 @@ These were made from generated test media, not real songs or videos.
 </p>
 <p>
 <img src="docs/screenshots/edit-tags.png" alt="Editing the title, artist, and album of a playlist item" width="200">
-<img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and where each link came from" width="200">
+<img src="docs/screenshots/queue.png" alt="The download queue with thumbnails, lengths, sizes, and the site each one is from" width="200">
 <img src="docs/screenshots/waiting.png" alt="A download that waits in the queue, with a Start button" width="200">
 <img src="docs/screenshots/settings.png" alt="The settings page with the settings for new links and the download queue" width="200">
 </p>
@@ -28,12 +29,16 @@ These were made from generated test media, not real songs or videos.
 ## Features
 
 - **Links in many ways.** Paste a link, share it from a browser or another app, or type words
-  to search YouTube in your browser and bring a link back.
-- **Link previews.** See the title and thumbnail before you download. Three switches choose
+  to search YouTube in your browser and bring a link back. Links work without the `https://` at
+  the front too (see [Other sites](#other-sites)).
+- **Link previews.** See the title, thumbnail, and site before you download. They come almost at once from
+  YouTube, Vimeo, SoundCloud, Dailymotion, Streamable, and TED, and after a few seconds from other sites. Three switches choose
   when previews appear: for shared links, for pasted or typed links, and for links picked in
   search. Links without a preview start downloading right away. With **Add to queue** chosen under
   **New links** in the settings, they wait instead, like the ones you add with the button below.
-- **Playlists and Mixes.** A playlist opens on its own page with its channel, number of songs, and total
+- **Other sites.** Single videos and songs from any site that yt-dlp can read, with a preview, the download
+  queue, and Convert to audio (see [Other sites](#other-sites)).
+- **Playlists and Mixes.** A YouTube playlist opens on its own page with its channel, number of songs, and total
   length, and each song's picture, channel, and length. Search it, pick the songs you want, choose the
   format, and edit each song's title, artist, and album before downloading. Songs you already have in
   that format are marked and aren't downloaded again. They only get the playlist's name (see
@@ -54,8 +59,8 @@ These were made from generated test media, not real songs or videos.
   [Playlist tags](#playlist-tags)).
 - **Download queue.** Up to four downloads run at the same time (three by default), and new
   ones start in the order you add them. Each entry shows the thumbnail, title, artist or channel,
-  length, file size, format, and where it came from: a shared or pasted link, search, or a video.
-  Tap an entry for the file name, folder, and link.
+  length, file size, format, the site it is from, such as `youtube.com`, and whether it was made from a
+  video. Tap an entry for the file name, folder, link, and how you added it: shared, pasted, or from search.
 - **Add to queue.** Next to Download, on a link's preview, a playlist's page, and for several links at
   once. The download then starts by itself whenever your phone is on Wi-Fi, even while the app is closed (see
   [Waiting for Wi-Fi](#waiting-for-wi-fi)). Tap Start on one, or Start all, to use any network. Turn off **Start on
@@ -93,6 +98,31 @@ Is a translation wrong, unnatural, or cut off? Please [open an issue](https://gi
 with the text as the app shows it, the language, and how you would say it. A screenshot helps if something doesn't fit. You
 can also send a fix. The texts are in `strings.xml` files, and [CONTRIBUTING.md](CONTRIBUTING.md#translations) has a short
 glossary.
+
+## Other sites
+
+The app has no list of sites. It gives every link to [yt-dlp](https://github.com/yt-dlp/yt-dlp), which knows
+[many sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) and also looks for a video on pages that it
+doesn't know. A link straight to a video or music file works too.
+
+**Not every site works, and one that works today can stop tomorrow,** because sites change. The daily yt-dlp update often
+fixes that. These are the limits:
+
+- **One video or song per link.** Playlists, albums, channels, and pages with several videos only work from YouTube. For
+  others the app says that there are several, and downloads none of them.
+- **Finished recordings only.** The app refuses live streams. A few sites don't say that a stream is live. Then you may
+  get only a short piece of it. A stream that goes on without a known size stops after 2 GB or 3 hours.
+- **No sign-in, no cookies of yours, no DRM.** Videos that need an account or a password, or that are protected, fail with a message.
+- **Some sites only let web browsers in.** yt-dlp can pretend to be one with an extra library, which the app doesn't have.
+- **Titles and tags depend on the site.** The title is often the one of the page. It isn't split into artist and title, like it
+  is for YouTube. Many sites don't tell the length, the channel, or the video's height. Without the height, the chosen quality can't be kept to.
+- **The file can be another type than MP4,** such as WebM, if the site has nothing else.
+- **Links with other than plain letters,** such as Japanese ones, have to be in the form that browsers copy, with `%` signs.
+- **A link without `https://`** works when it is alone in the text or on its line, like `videos.example.com/evening`. The app then uses
+  `https://`. Within other words, or with a rare ending after the last dot, it counts as words to search. Add the `https://`, or `http://` for a site that needs it.
+
+File names end with the site's name and a short code made from the link, for example `Evening walk [videos.example 1f3a9c2b10].mp4`.
+That is how the app knows that you already have a video. The same video through a different link, or from another site, counts as a new one.
 
 ## Waiting for Wi-Fi
 
@@ -171,11 +201,11 @@ then doesn't look for updates, and only shows the release notes when you ask for
 Only download content that you own or have permission to download, and follow the terms of
 the site you download from and the laws where you live.
 
-Tanuki Downloader does not sign in to any account, does not use cookies, and does not get
+Tanuki Downloader does not sign in to any account, does not use your browser's cookies, and does not get
 around paywalls, DRM, or any other access control. Content that needs those simply fails with
 an error.
 
-Tanuki Downloader is not affiliated with, endorsed by, or sponsored by YouTube or Google.
+Tanuki Downloader is not affiliated with, endorsed by, or sponsored by YouTube, Google, or any other site.
 YouTube is a trademark of Google LLC.
 
 ## Permissions
@@ -199,7 +229,7 @@ The app needs no storage permission, because Android lets it save into the share
 There is no account, no analytics, no ads, and no tracking. The app keeps its settings and
 download list on your device.
 
-The app contacts these servers, and only for these reasons:
+The app contacts these servers, and only for these reasons. With links to YouTube only, the last row never applies:
 
 | Server | Why |
 | --- | --- |
@@ -208,16 +238,21 @@ The app contacts these servers, and only for these reasons:
 | YouTube's media servers | The video and audio files you download |
 | `api.github.com` | The daily look for a new version of the app, and automatic yt-dlp updates, described below |
 | `github.com` and `*.githubusercontent.com` | The files of those updates. The app's own are only downloaded after you tap Update |
+| The site of any other link that you open in the app, and the servers that its page points to | The page, its video or music, and its picture for the preview, the queue, and cover art. The picture is only loaded over HTTPS. Vimeo, SoundCloud, Dailymotion, Streamable, and TED are also asked for the title and picture through their public oEmbed pages, and get no other site's links |
 
 Search opens `https://www.youtube.com/results?search_query=...` in your browser or in the
 YouTube app, so that request comes from those apps, not from Tanuki Downloader. Preview
 requests identify the app as `TanukiDownloader/<version>`, where the version is the UTC time the
-app was built. So do the requests to GitHub for the app's own updates. As with any website, GitHub also sees your IP
+app was built. So do requests for pictures and oEmbed pages, and the requests to GitHub for the app's own updates. yt-dlp's requests look like a browser's. As with any website, GitHub also sees your IP
 address and the time. The app sends nothing else, and no account is involved.
+
+A link to another site can be private, for example one that was made only for you. The app keeps the links in your download
+list, and so in Android's backup, because Retry needs them. They are not written into the saved files. In the details of an
+error, in the report that **Copy error details** makes, and in the device's log, only the name of the site is left of them.
 
 ### Automatic yt-dlp updates
 
-The downloading is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp). YouTube changes often,
+The downloading is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp). YouTube and other sites change often,
 and older versions of yt-dlp stop working, so the app keeps yt-dlp up to date by itself:
 
 - Once a day, when the device is online, the app asks

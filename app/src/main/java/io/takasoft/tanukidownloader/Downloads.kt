@@ -3,6 +3,7 @@ package io.takasoft.tanukidownloader
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -296,7 +297,7 @@ internal class Downloads private constructor(private val app: Application) {
         val request = item.request?.takeIf { item.canRetry } ?: return
         change { items -> items.filterNot { it.id == id } }
         add(item.url, request.sources, request.options, item.source, if (item.itemCount > 1) PreviewDetails()
-            else PreviewDetails(item.pageTitle, item.channel, durationSeconds = item.durationMs?.div(1000)), named = request.named)
+            else PreviewDetails(item.pageTitle, item.channel, item.pictureUrl, durationSeconds = item.durationMs?.div(1000)), named = request.named)
     }
 
     /**
@@ -311,7 +312,7 @@ internal class Downloads private constructor(private val app: Application) {
             title = if (sources.size == 1) sources.single().title else options.playlistTitle,
             request = DownloadRequest(sources, options, named), createdAt = System.currentTimeMillis(), source = source,
             pageTitle = details.title, channel = details.channel, durationMs = details.durationSeconds?.times(1000),
-            coverFile = picture)
+            coverFile = picture, pictureUrl = details.thumbnailUrl)
             .let { if (wait) it.copy(phase = Phase.Waiting) else it }
         change { it + item }
         if (!wait) run(item)
@@ -358,12 +359,12 @@ internal class Downloads private constructor(private val app: Application) {
                     it.copy(phase = Phase.Failed, progress = -1f, saved = e.saved, note = Note.REPLACED, problem = Problem.OLD_COPY)
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "download failed", e)
+                Log.w(TAG, "download failed: ${e.forLog()}")
                 if (pausing.remove(item.id) || lostWifi(item.id)) {
                     backToWaiting(item.id)
                     return@enqueue
                 }
-                val failure = describeFailure(e)
+                val failure = describeFailure(e, item.url)
                 updateDownload(item.id) {
                     it.copy(phase = Phase.Failed, progress = -1f, note = null, problem = failure.problem,
                         errorDetail = failure.detail, errorStep = failure.step)
@@ -379,7 +380,8 @@ internal class Downloads private constructor(private val app: Application) {
                 onDetails = { details ->
                     updateDownload(id) {
                         it.copy(pageTitle = details.title ?: it.pageTitle, channel = details.channel ?: it.channel,
-                            durationMs = details.durationSeconds?.times(1000) ?: it.durationMs)
+                            durationMs = details.durationSeconds?.times(1000) ?: it.durationMs,
+                            pictureUrl = details.thumbnailUrl ?: it.pictureUrl)
                     }
                 },
                 onSaving = { onSaving(id) })
@@ -479,7 +481,7 @@ internal class Downloads private constructor(private val app: Application) {
                                 val onlyThisOne = e is DownloadStepFailure && e.cause is YoutubeDLException ||
                                     e is ConversionFailure && !e.outOfSpace
                                 if (!onlyThisOne || lostWifi(id)) throw e
-                                Log.w(TAG, "playlist item ${index + 1} failed", e)
+                                Log.w(TAG, "playlist item ${index + 1} failed: ${e.forLog()}")
                                 if (firstFailure == null) firstFailure = e
                                 updateDownload(id) { it.copy(failedCount = it.failedCount + 1) }
                                 // A network-wide sign-in challenge won't be fixed by trying the next item.
@@ -495,7 +497,7 @@ internal class Downloads private constructor(private val app: Application) {
         finishNames(id, names)
         Log.i(TAG, "playlist of $total finished")
         updateDownload(id) {
-            val failure = firstFailure?.let(::describeFailure)
+            val failure = firstFailure?.let { error -> describeFailure(error, it.url) }
             it.copy(phase = if (it.savedCount + it.skippedCount == 0) Phase.Failed else Phase.Done,
                 progress = 100f, note = Note.COUNTED, problem = failure?.problem, errorDetail = failure?.detail, errorStep = failure?.step)
         }
@@ -561,12 +563,13 @@ internal class Downloads private constructor(private val app: Application) {
         inFlight.update { it + (key to making) }
     }
 
-    /** The problem, details, and step for a failed download. */
-    private fun describeFailure(e: Exception): ErrorMessages.Failure {
+    /** The problem, details, and step for a failed download of [link]. */
+    private fun describeFailure(e: Exception, link: String): ErrorMessages.Failure {
         if (e is DownloadStepFailure) {
+            if (e.problem != null) return ErrorMessages.Failure(e.problem, null, e.step)
             val cause = e.cause
             return ErrorMessages.describe(cause?.message, e.step, output = e.output,
-                errorType = cause?.javaClass?.simpleName)
+                errorType = cause?.javaClass?.simpleName, link = link)
         }
         if (e is ConversionFailure) return ErrorMessages.Failure(e.problem, e.detail, e.step)
         return ErrorMessages.describe(e.message, null, errorType = e.javaClass.simpleName)
@@ -580,7 +583,7 @@ internal class Downloads private constructor(private val app: Application) {
         onDetails: (PreviewDetails) -> Unit = {},
         onSaving: () -> Unit = {},
     ): ItemResult {
-        val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
+        val videoId = checkNotNull(LinkParser.itemId(source.url)) { "No video ID for queued item" }
         val key = videoId to options.kind
         // Main-thread only. Parallel jobs never download or replace the same video and format at once. A playlist's
         // song waits for the other job, because its file has to get this playlist's name too.
@@ -605,7 +608,7 @@ internal class Downloads private constructor(private val app: Application) {
      */
     private suspend fun convertOnce(source: DownloadSource, options: DownloadOptions, onProgress: (Float) -> Unit,
                                     onSaving: () -> Unit = {}): ItemResult {
-        val videoId = checkNotNull(LinkParser.videoId(source.url)) { "No video ID for queued item" }
+        val videoId = checkNotNull(LinkParser.itemId(source.url)) { "No video ID for queued item" }
         val key = videoId to MediaKind.AUDIO
         if (inFlight.value[key] == true) return ItemResult.InProgress
         claim(key)
@@ -682,7 +685,7 @@ internal class Downloads private constructor(private val app: Application) {
     /** Why the app can't find the saved video of [videoId]. An entry in the queue may still know where it was. */
     private suspend fun missingVideo(videoId: String): ConversionFailure {
         val file = items.value.lastOrNull {
-            it.kind == MediaKind.VIDEO && it.itemCount == 1 && it.saved != null && LinkParser.videoId(it.url) == videoId
+            it.kind == MediaKind.VIDEO && it.itemCount == 1 && it.saved != null && LinkParser.itemId(it.url) == videoId
         }?.saved ?: return ConversionFailure(Problem.VIDEO_GONE)
         val notAllowed = withContext(Dispatchers.IO) {
             try {
@@ -708,7 +711,7 @@ internal class Downloads private constructor(private val app: Application) {
         val grouping = PlaylistGrouping.combined(
             previous + facts.tags["grouping"] + PlaylistGrouping.tagFor(membership(source, options)))
         // A short limit, because the picture isn't worth a long wait here when the video has one too.
-        val cover = fetchCover(source.url, work, connectMs = 3_000, readMs = 5_000) ?: AudioConverter(app).frame(video, work)
+        val cover = fetchCover(source.url, emptyList(), work, connectMs = 3_000, readMs = 5_000) ?: AudioConverter(app).frame(video, work)
         tagger.tagDownload(song, SongNames.edits(facts.tags, video.displayName, source, grouping), cover, work)
     }
 
@@ -723,7 +726,11 @@ internal class Downloads private constructor(private val app: Application) {
     ): MediaStoreSaver.Saved {
         // A private working folder per video keeps parallel downloads and their FFmpeg steps apart. Its name
         // stays the same for an item that goes back to waiting, so yt-dlp continues the file it had begun.
-        val workDir = File(app.cacheDir, "downloads/$id-${LinkParser.videoId(source.url)}")
+        val itemId = LinkParser.itemId(source.url)
+        val otherSite = LinkParser.site(source.url) != null
+        // From the preview. yt-dlp's own address replaces it in the entry, but that one can fail too.
+        val picture = item(id)?.pictureUrl
+        val workDir = File(app.cacheDir, "downloads/$id-${itemId?.replace(' ', '-')}")
         val log = OutputLog()
         var saved = false
         try {
@@ -734,31 +741,50 @@ internal class Downloads private constructor(private val app: Application) {
                 // The ending keeps it from being taken for the download itself.
                 val details = File(workDir, "details.tmp")
                 val request = YoutubeDLRequest(target).apply {
-                    YtDlpOptions.build(options.kind, workDir, options.quality).forEach { (name, value) ->
+                    YtDlpOptions.build(options.kind, workDir, options.quality, itemId.takeIf { otherSite }).forEach { (name, value) ->
                         if (value == null) addOption(name) else addOption(name, value)
                     }
-                    addCommands(YtDlpOptions.detailsTo(details))
+                    if (otherSite) addCommands(YtDlpOptions.forOtherSite())
+                    addCommands(YtDlpOptions.detailsTo(details, otherSite))
                 }
+                var known: PreviewDetails? = null
                 var detailsRead = false
+                val started = SystemClock.elapsedRealtime()
+                var stopped: Problem? = null
+                // A page can turn out to be a document, or a stream that never ends. Neither is worth waiting for.
+                fun stop(problem: Problem) {
+                    if (stopped != null) return
+                    stopped = problem
+                    runtime.destroyProcessById(workDir.name)
+                }
+                fun failure(e: Exception) = DownloadStepFailure(log.step, log.lines(), e, if (!otherSite) null else stopped ?: log.skipped
+                    ?: (known ?: readDetails(details, true))?.extension?.let { OutputFiles.problemWith(it, options.kind) })
                 try {
                     runtime.execute(request, workDir.name) { progress, eta, line ->
                         log.add(line)
+                        val received = if (otherSite) EntryDetails.receivedSize(line) else null
                         // yt-dlp writes the file whole before it starts to download.
-                        if (!detailsRead && progress >= 0f) {
+                        if (!detailsRead && (progress >= 0f || received != null)) {
                             detailsRead = true
-                            readDetails(details)?.let(onDetails)
+                            known = readDetails(details, otherSite)?.also(onDetails)
+                            known?.extension?.let { OutputFiles.problemWith(it, options.kind) }?.let(::stop)
                         }
+                        if (received != null && (received > (TestHooks.maxUnknownBytes ?: MAX_UNKNOWN_BYTES) ||
+                                SystemClock.elapsedRealtime() - started > MAX_UNKNOWN_MS)) stop(Problem.LIVE)
                         onProgress(progress, eta, line)
                     }
                 } catch (e: YoutubeDLException) {
-                    throw DownloadStepFailure(log.step, log.lines(), e)
+                    throw failure(e)
                 } catch (e: YoutubeDL.CanceledException) {
-                    throw DownloadStepFailure(log.step, log.lines(), e)
+                    throw failure(e)
                 }
-                val picked = OutputFiles.pickResult(workDir) ?: throw DownloadStepFailure(log.step, log.lines(),
-                    YoutubeDLException("yt-dlp finished but produced no file"))
+                val picked = OutputFiles.pickResult(workDir)?.takeIf { stopped == null }
+                    ?: throw failure(YoutubeDLException("yt-dlp finished but produced no file"))
+                if (otherSite) OutputFiles.problemWith(picked.extension, options.kind)?.let {
+                    throw DownloadStepFailure(log.step, log.lines(), YoutubeDLException("yt-dlp made a .${picked.extension} file"), it)
+                }
                 onProgress(-1f, 0, "[Metadata] Adding tags")
-                addTags(picked, source, replace, options, workDir)
+                addTags(picked, source, listOfNotNull(known?.thumbnailUrl, picture).distinct(), replace, options, workDir)
                 picked
             }
             onSaving()
@@ -781,46 +807,59 @@ internal class Downloads private constructor(private val app: Application) {
     }
 
     /** What yt-dlp wrote about the video, or null. It only fills in the queue entry, so nothing depends on it. */
-    private fun readDetails(file: File): PreviewDetails? = try {
-        file.takeIf { it.isFile }?.readText()?.lineSequence()?.firstOrNull()?.let(LinkPreviews::fromYtDlp)
+    private fun readDetails(file: File, otherSite: Boolean): PreviewDetails? = try {
+        file.takeIf { it.isFile }?.readText()?.lineSequence()?.firstOrNull()
+            ?.let { if (otherSite) LinkPreviews.fromSite(it, TestHooks.previewBase) else LinkPreviews.fromYtDlp(it) }
     } catch (e: IOException) {
         Log.w(TAG, "could not read the video's details", e)
         null
     } catch (e: JSONException) {
-        Log.w(TAG, "could not read the video's details", e)
+        Log.w(TAG, "could not read the video's details: ${e.forLog()}")
         null
     }
 
     /**
      * Writes the user's title, artist, and album, the playlist grouping tag, and, for audio, the
      * thumbnail as cover art. A copy being replaced keeps its playlists. Each part is optional, so a
-     * missing thumbnail or a failed tag step still saves the download.
+     * missing thumbnail or a failed tag step still saves the download. [pictures] is where another site may have the thumbnail.
      */
-    private fun addTags(file: File, source: DownloadSource, replace: List<MediaStoreSaver.Saved>,
+    private fun addTags(file: File, source: DownloadSource, pictures: List<String>, replace: List<MediaStoreSaver.Saved>,
                         options: DownloadOptions, work: File) {
         val tagger = TagWriter(app)
         val previous = replace.map { tagger.savedGrouping(it.uri, file.extension, work) }
         val grouping = PlaylistGrouping.combined(previous + PlaylistGrouping.tagFor(membership(source, options)))
         val edits = TagEdits(source.title, source.artist, source.album, grouping)
-        val cover = if (options.kind == MediaKind.AUDIO) fetchCover(source.url, work) else null
+        val cover = if (options.kind == MediaKind.AUDIO) fetchCover(source.url, pictures, work) else null
         tagger.tagDownload(file, edits, cover, work)
     }
 
-    /** The video's thumbnail as a file for cover art, or null when it can't be loaded. */
-    private fun fetchCover(url: String, work: File, connectMs: Int = 10_000, readMs: Int = 15_000): File? {
-        val videoId = LinkParser.videoId(url) ?: return null
+    /**
+     * The video's thumbnail as a file for cover art, or null when it can't be loaded. For another site than YouTube it is the
+     * first of [pictures] that works.
+     */
+    private fun fetchCover(url: String, pictures: List<String>, work: File, connectMs: Int = 10_000, readMs: Int = 15_000): File? {
+        val videoId = LinkParser.videoId(url)
+        val bytes = if (videoId != null) coverBytes(LinkPreviews.thumbnailUrl(videoId, TestHooks.previewBase), connectMs, readMs)
+            else pictures.firstNotNullOfOrNull { address -> coverBytes(address, connectMs, readMs)?.let(RemoteThumbnails::asCover) }
         return try {
-            val bytes = RemoteThumbnails.fetch(LinkPreviews.thumbnailUrl(videoId, TestHooks.previewBase), connectMs, readMs)
-                ?: return null
-            File(work, "cover.jpg").apply { writeBytes(bytes) }
+            bytes?.let { File(work, "cover.jpg").apply { writeBytes(it) } }
+        } catch (e: IOException) {
+            Log.w(TAG, "could not write the cover art", e)
+            null
+        }
+    }
+
+    private fun coverBytes(address: String, connectMs: Int, readMs: Int): ByteArray? {
+        return try {
+            RemoteThumbnails.fetch(address, connectMs, readMs)
         } catch (e: SocketTimeoutException) {
-            Log.w(TAG, "no cover art: ${e.message}")
+            Log.w(TAG, "no cover art: the server took too long")
             null
         } catch (e: InterruptedIOException) {
             // Cancel arrived while the image was loading. It must stop the download, not just the cover.
             throw InterruptedException(e.message)
         } catch (e: IOException) {
-            Log.w(TAG, "no cover art: ${e.message}")
+            Log.w(TAG, ErrorMessages.redact("no cover art: ${e.message}"))
             null
         }
     }
@@ -863,6 +902,7 @@ internal class Downloads private constructor(private val app: Application) {
             when {
                 it.phase == Phase.Cancelling || it.phase == Phase.Waiting || it.finished -> it
                 processing -> it.copy(phase = Phase.Processing, progress = -1f)
+                EntryDetails.receivedSize(line) != null -> it.copy(phase = Phase.Downloading, progress = -1f, transfer = Transfer.of(line, etaSeconds))
                 progress >= 0f -> it.copy(phase = Phase.Downloading, progress = progress, transfer = Transfer.of(line, etaSeconds))
                 else -> it
             }
@@ -879,6 +919,12 @@ internal class Downloads private constructor(private val app: Application) {
 
     companion object {
         private const val TAG = "TanukiDownloader"
+        /**
+         * When a file whose size the server doesn't tell counts as an endless stream, such as a radio station. yt-dlp
+         * only recognizes live streams that say so.
+         */
+        const val MAX_UNKNOWN_BYTES = 2L shl 30
+        private const val MAX_UNKNOWN_MS = 3L * 60 * 60 * 1000
         private val leftoversChecked = AtomicBoolean()
         private var instance: Downloads? = null
 

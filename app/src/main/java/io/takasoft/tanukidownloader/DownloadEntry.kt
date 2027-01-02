@@ -83,20 +83,21 @@ internal fun DownloadEntry(
     val words = rememberWords()
     val english = rememberEnglish()
     val facts = EntryDetails.facts(item, words)
+    val origin = remember(item.url, item.source, words) { EntryDetails.origin(item, words) }
     // A plain tap handler, because a clickable card would be read out as one long button. The arrow
     // does the same for TalkBack and keyboards.
     Card(Modifier.fillMaxWidth().testTag("download-${item.id}")
         .pointerInput(Unit) { detectTapGestures { expanded = !expanded } }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                EntryThumbnail(item.thumbnailFile, item.thumbnailVideoId)
+                EntryThumbnail(item.thumbnailFile, item.webPicture)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(EntryDetails.title(item), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
                         maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
                     EntryDetails.artist(item)?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    for (line in listOf(facts, listOfNotNull(item.source?.let { sourceName(it) }, time))) {
+                    for (line in listOf(facts, origin + listOfNotNull(time))) {
                         if (line.isNotEmpty()) {
                             Text(line.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -132,6 +133,7 @@ internal fun DownloadEntry(
                         saved?.let { stringResource(R.string.detail_file, it.displayName) },
                         saved?.let { stringResource(R.string.detail_folder, it.location) },
                         saved?.resolution?.let { stringResource(R.string.detail_resolution, it) },
+                        howAdded(item.source)?.let { stringResource(it) },
                         stringResource(R.string.detail_link, item.url),
                     )) Text(line, style = MaterialTheme.typography.bodySmall)
                 }
@@ -169,13 +171,13 @@ internal fun DownloadEntry(
     }
 }
 
-@Composable
-private fun sourceName(source: LinkSource) = stringResource(when (source) {
+/** For the details. That a song was made from a video is always shown, see [EntryDetails.origin]. */
+private fun howAdded(source: LinkSource?): Int? = when (source) {
     LinkSource.SHARED -> R.string.source_shared
     LinkSource.PASTED -> R.string.source_pasted
     LinkSource.SEARCH -> R.string.source_search
-    LinkSource.CONVERTED -> R.string.source_converted
-})
+    LinkSource.CONVERTED, null -> null
+}
 
 /** Every small picture is loaded for this width, so the queue and a playlist's page share them. */
 private val THUMBNAIL_WIDTH = 88.dp
@@ -185,7 +187,7 @@ private val THUMBNAIL_WIDTH = 88.dp
  * that are on screen, so only those load one. TalkBack skips it, because the title is next to it.
  */
 @Composable
-internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_WIDTH) {
+internal fun EntryThumbnail(file: Uri?, webPicture: String?, width: Dp = THUMBNAIL_WIDTH) {
     val context = LocalContext.current
     Box(
         Modifier.width(width).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
@@ -194,9 +196,9 @@ internal fun EntryThumbnail(file: Uri?, videoId: String?, width: Dp = THUMBNAIL_
     ) {
         val pixels = with(LocalDensity.current) { THUMBNAIL_WIDTH.roundToPx() }
         // Kept while a better one loads, so the picture doesn't blink when the download is saved.
-        var image by remember { mutableStateOf(EntryThumbnails.cached(file, videoId)) }
-        LaunchedEffect(file, videoId, pixels) {
-            EntryThumbnails.load(context.applicationContext, file, videoId, pixels, pixels * 9 / 16)?.let { image = it }
+        var image by remember { mutableStateOf(EntryThumbnails.cached(file, webPicture)) }
+        LaunchedEffect(file, webPicture, pixels) {
+            EntryThumbnails.load(context.applicationContext, file, webPicture, pixels, pixels * 9 / 16)?.let { image = it }
         }
         image?.let {
             Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

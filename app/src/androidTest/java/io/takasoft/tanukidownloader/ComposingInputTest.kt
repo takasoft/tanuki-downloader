@@ -51,7 +51,7 @@ class ComposingInputTest {
     private lateinit var view: View
 
     private fun showScreen(
-        onUrlChange: (String, Boolean) -> Unit = { text, composing ->
+        onUrlChange: (String, Boolean, LinkInput.Before) -> Unit = { text, composing, _ ->
             composingEdits += composing
             state.update { it.copy(url = text) }
         },
@@ -181,10 +181,10 @@ class ComposingInputTest {
             }
         }
         showScreen(
-            onUrlChange = { text, composing ->
-                val before = state.value.url
+            onUrlChange = { text, composing, before ->
+                val old = state.value.url
                 state.update { it.copy(url = text, error = null) }
-                if (!composing && LinkInput.pastedLink(before, text)) start()
+                if (!composing && LinkInput.pastedLink(old, text, before)) start()
             },
             onDownload = { start() },
             onDownloadPreview = {
@@ -219,6 +219,33 @@ class ComposingInputTest {
         compose.onNodeWithTag("primaryAction").assertIsNotEnabled()
         compose.onNodeWithTag("error").assertDoesNotExist()
         assertNull(state.value.error)
+    }
+
+    /** Select all and paste, where both links differ in one letter. Typing a letter over a selection is not a paste. */
+    @Test
+    fun aLinkPastedOverTheSelectedOneIsSeenAsAPaste() {
+        val first = "https://videos.example/101"
+        state.value = UiState(url = first)
+        val pastes = mutableListOf<String>()
+        showScreen(onUrlChange = { text, composing, before ->
+            val old = state.value.url
+            state.update { it.copy(url = text) }
+            if (!composing && LinkInput.pastedLink(old, text, before)) pastes += text
+        })
+        val (connection, _) = connect("url")
+        fun replaceAll(with: String) {
+            compose.runOnUiThread { connection.setSelection(0, state.value.url.length) }
+            compose.waitForIdle()
+            compose.runOnUiThread { connection.commitText(with, 1) }
+            compose.waitForIdle()
+        }
+        replaceAll("https://videos.example/102")
+        assertEquals(listOf("https://videos.example/102"), pastes)
+        replaceAll("h")
+        compose.runOnUiThread { connection.commitText("i", 1) }
+        compose.waitForIdle()
+        assertEquals("hi", state.value.url)
+        assertEquals(1, pastes.size)
     }
 
     @Test

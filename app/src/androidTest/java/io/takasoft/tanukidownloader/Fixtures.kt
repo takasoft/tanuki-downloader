@@ -133,10 +133,26 @@ fun FixtureServer.qualityPage(context: Context, work: File, id: String, title: S
         "<script type=\"application/ld+json\">$info</script></head><body></body></html>", "text/html; charset=utf-8"))
 }
 
-/** Points the app's YouTube video links at [watchPage]s on this server. */
+/**
+ * Points the app's YouTube video links at [watchPage]s on this server, and links to any other site, such as the made-up
+ * `videos.example`, at the same path here. So no test can reach a real site by mistake.
+ */
 fun FixtureServer.redirectVideos() {
-    TestHooks.videoSource = { url -> LinkParser.videoId(url)?.let { this.url("/watch/$it") } ?: url }
+    TestHooks.videoSource = { url -> LinkParser.videoId(url)?.let { this.url("/watch/$it") } ?: url.replace(Regex("^https?://(?!127\\.0\\.0\\.1[:/])[^/?#]+"), this.url("")) }
 }
+
+/**
+ * An ordinary web page with a `<video>` for each of [media], as yt-dlp's generic extractor finds them on sites that it
+ * doesn't know. [picture] is the address of the page's own picture.
+ */
+fun FixtureServer.clipPage(path: String, title: String, vararg media: String, picture: String? = null) {
+    val image = picture?.let { "<meta property=\"og:image\" content=\"$it\">" }.orEmpty()
+    serve(path, FixtureServer.Response.text("<!doctype html><html><head><title>${title.htmlEscaped()}</title>$image</head><body><p>Some words</p>" +
+        media.joinToString("") { "<video src=\"$it\"></video>" } + "</body></html>", "text/html; charset=utf-8"))
+}
+
+fun Bitmap.encoded(format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG): ByteArray =
+    ByteArrayOutputStream().also { compress(format, 90, it) }.toByteArray()
 
 /**
  * Serves what a link preview asks YouTube for first: the oEmbed answer with [title] and [channel],

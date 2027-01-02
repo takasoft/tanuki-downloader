@@ -363,7 +363,7 @@ class WifiStartJourneyTest : Journey() {
         share("https://youtu.be/$id")
         ui.waitFor("the waiting entry on screen") {
             val shown = ui.nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString() }
-            Unit.takeIf { "Waiting for Wi-Fi." in shown && "Start" in shown && "Shared link" in shown }
+            Unit.takeIf { "Waiting for Wi-Fi." in shown && "Start" in shown && "youtube.com" in shown }
         }
         share("https://youtu.be/$id")
         awaitToast(context.getString(R.string.already_queued))

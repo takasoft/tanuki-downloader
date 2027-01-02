@@ -1,10 +1,12 @@
 package io.takasoft.tanukidownloader
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URLDecoder
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -35,8 +37,16 @@ enum class FailedStep(val label: String) {
  * A yt-dlp run that failed, with the step it reached and its last normal output lines. yt-dlp's
  * own exception keeps only its error stream, which can be just `ERROR:`, so the output adds context.
  */
-class DownloadStepFailure(val step: FailedStep, val output: List<String>, cause: Throwable) :
-    Exception(cause.message, cause)
+class DownloadStepFailure(
+    val step: FailedStep,
+    val output: List<String>,
+    cause: Throwable,
+    /** What the app itself found wrong, for example that the link leads to a live stream. */
+    val problem: Problem? = null,
+) : Exception(cause.message, cause)
+
+/** For the device log. yt-dlp's words and some of Android's contain whole links, which can be private. */
+internal fun Throwable.forLog(): String = ErrorMessages.redact(Log.getStackTraceString(this))
 
 /**
  * The last lines yt-dlp printed and the step they show. yt-dlp calls back from its own thread, so
@@ -47,6 +57,10 @@ class OutputLog(private val limit: Int = 30) {
     var step: FailedStep = FailedStep.INFO
         @Synchronized get
         private set
+    /** Why yt-dlp skipped the video, after a filter from [YtDlpOptions.forOtherSite]. */
+    var skipped: Problem? = null
+        @Synchronized get
+        private set
 
     @Synchronized
     fun add(line: String) {
@@ -54,6 +68,10 @@ class OutputLog(private val limit: Int = 30) {
         if (text.isEmpty()) return
         lines.addLast(text)
         while (lines.size > limit) lines.removeFirst()
+        if (text.startsWith("[download] ")) {
+            if (text.endsWith("does not pass filter (${YtDlpOptions.ONE_VIDEO}), skipping ..")) skipped = Problem.SEVERAL_VIDEOS
+            if (text.endsWith("does not pass filter (${YtDlpOptions.NOT_LIVE}), skipping ..")) skipped = Problem.LIVE
+        }
         val next = ErrorMessages.stepAfter(text)
         if (next != null && next > step) step = next
     }
@@ -81,7 +99,13 @@ object ErrorMessages {
     private val CONVERT_TAGS = listOf("[ExtractAudio]", "[Merger]", "[FixupM4a]", "[Metadata]", "[ffmpeg]",
         "[EmbedThumbnail]", "[ThumbnailsConvertor]", "[VideoConvertor]", "[VideoRemuxer]")
     private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
-    private val URL = Regex("https?://[^\\s\"'<>()]+")
+    private val URL = Regex("https?://[^\\s\"'<>]+")
+    /**
+     * The ID in `[site] <id>: message`. For an unknown site it is the end of the link, which can be a secret. The names
+     * of yt-dlp's own steps stand in the same place, but come without an ID.
+     */
+    private val ITEM = Regex("""(\[(?!youtube|(?:download|info|debug|ffmpeg|hlsnative|dashsegments|Merger|Metadata|ExtractAudio|Fixup\w+|""" +
+        """EmbedThumbnail|ThumbnailsConvertor|VideoConvertor|VideoRemuxer|MoveFiles)])[\w:.+-]+] )[^\s"]+(?=: )""")
     private val PRIVATE_PATH = Regex(
         "(?:/data/(?:user(?:_de)?/\\d+|data)|/storage/emulated/\\d+|/storage/self/primary|/sdcard)/[^\\s\"':;,]*")
     private val SECRET = Regex(
@@ -106,6 +130,7 @@ object ErrorMessages {
     /**
      * The problem and details for a failure. [raw] is yt-dlp's error stream or the exception
      * message, [output] its last normal lines, and [errorType] the exception class when that helps.
+     * [link] is what failed, because an error means something else on another site than YouTube.
      */
     fun describe(
         raw: String?,
@@ -113,10 +138,12 @@ object ErrorMessages {
         unknown: Problem = unknownDownload(step),
         output: List<String> = emptyList(),
         errorType: String? = null,
+        link: String? = null,
     ): Failure {
-        val detail = detail(raw, output, errorType)
+        val detail = detail(raw, output, errorType, link)
             ?: "No error text was given${step?.let { " while ${it.label}" }.orEmpty()}."
-        return Failure(known(raw) ?: unknown, detail, step)
+        val problem = if (link != null && LinkParser.site(link) != null) knownElsewhere(raw, link) else known(raw)
+        return Failure(problem ?: unknown, detail, step)
     }
 
     fun friendly(raw: String?, fallback: Problem = unknownDownload(null)): Problem = known(raw) ?: fallback
@@ -128,7 +155,7 @@ object ErrorMessages {
      * after a carriage return belongs to the error. When the error itself is empty, earlier
      * warnings or output are kept instead. Returns null only when nothing at all is known.
      */
-    fun detail(raw: String?, output: List<String> = emptyList(), errorType: String? = null): String? {
+    fun detail(raw: String?, output: List<String> = emptyList(), errorType: String? = null, link: String? = null): String? {
         val lines = cleanLines(raw)
         val error = lines.indexOfLast { it.startsWith("ERROR:") }
         val result = mutableListOf<String>()
@@ -156,7 +183,7 @@ object ErrorMessages {
         }
         if (errorType != null && (!explained || result.isEmpty())) result += "Error type: $errorType"
         if (result.isEmpty()) return null
-        return bound(result.map { redact(it) })
+        return bound(result.map { redact(withoutId(it, link)) })
     }
 
     /**
@@ -174,8 +201,10 @@ object ErrorMessages {
         failedAt: Long?,
     ): String = buildList {
         add("Tanuki Downloader error report")
-        add("Message: $message")
-        link?.let { add("Link: ${redact(it.trim())}") }
+        // Skipped links are part of it.
+        add("Message: ${redact(message)}")
+        // It can be the text of the link box, where a link may have no https://.
+        link?.let { add("Link: ${redact(LinkParser.complete(it).trim())}") }
         format?.let { add("Format: $it") }
         step?.let { add("Failed while: ${it.label}") }
         failedAt?.let { add("When: ${Instant.ofEpochMilli(it).truncatedTo(ChronoUnit.MINUTES)}") }
@@ -185,22 +214,43 @@ object ErrorMessages {
         add(detail ?: "none")
     }.joinToString("\n")
 
-    /** Removes signed media links, private file paths, and anything that looks like a credential. */
+    /** Removes private links, file paths, and anything that looks like a credential. */
     fun redact(text: String): String = text
         .replace(URL) { cleanUrl(it.value) }
+        .replace(ITEM) { it.groupValues[1] + "[id removed]" }
         .replace(PRIVATE_PATH) { "…/" + it.value.trimEnd('/').substringAfterLast('/') }
         .replace(SECRET) { "${it.groupValues[1]}${it.groupValues[2]}[removed]" }
 
-    /** YouTube page links keep only the video and playlist IDs. Other links keep only their host. */
-    private fun cleanUrl(url: String): String {
+    /**
+     * YouTube page links keep only the video and playlist IDs. Other links keep only their host, without a name or
+     * password. Punctuation at the end belongs to the sentence around the link.
+     */
+    private fun cleanUrl(found: String): String {
+        val whole = found.substringBefore("://") + "://" + found.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@')
+        if (!YOUTUBE_HOST.containsMatchIn(whole.substringAfter("://").substringBefore(':').lowercase())) {
+            return whole.trimEnd(':', '.', ',', ';', ')') + "/[link removed]" + found.takeLastWhile { it in ":.,;)" }
+        }
+        val url = found.takeWhile { it != '(' && it != ')' }
+        return cleanYouTubeUrl(url) + found.drop(url.length)
+    }
+
+    private fun cleanYouTubeUrl(url: String): String {
         val scheme = url.substringBefore("://")
         val rest = url.substringAfter("://")
         val host = rest.takeWhile { it != '/' && it != '?' && it != '#' }
-        if (!YOUTUBE_HOST.containsMatchIn(host.substringBefore(':').lowercase())) return "$scheme://$host/[link removed]"
         val path = rest.drop(host.length).substringBefore('#').substringBefore('?')
         val kept = rest.substringAfter('?', "").substringBefore('#').split('&')
             .filter { it.substringBefore('=') in setOf("v", "list") }
         return "$scheme://$host$path" + if (kept.isEmpty()) "" else kept.joinToString("&", prefix = "?")
+    }
+
+    /** [line] without the end of [link], which yt-dlp uses as the ID on a site that it doesn't know, also with spaces. */
+    private fun withoutId(line: String, link: String?): String {
+        if (link == null || LinkParser.site(link) == null) return line
+        val end = link.trimEnd('/').substringAfterLast('/')
+        val id = runCatching { URLDecoder.decode(end.replace("+", "%2B"), "UTF-8") }.getOrDefault(end)
+        return listOf(id, id.substringBeforeLast('.')).filter { it.isNotEmpty() }
+            .fold(line) { text, part -> text.replace("] $part: ", "] [id removed]: ") }
     }
 
     /** yt-dlp output split into lines. A lone carriage return also starts a new line. */
@@ -219,6 +269,29 @@ object ErrorMessages {
         val more = if (lines.size > MAX_LINES) "\n… ${lines.size - MAX_LINES} more lines" else ""
         val text = capped.joinToString("\n")
         return if (text.length > MAX_TOTAL) text.take(MAX_TOTAL) + "…" else text + more
+    }
+
+    /**
+     * The problem with a link to another site than YouTube. Only yt-dlp's last error counts, and without the links and
+     * IDs in it, because those can contain any word.
+     */
+    private fun knownElsewhere(raw: String?, link: String): Problem? {
+        val lines = cleanLines(raw)
+        val error = lines.drop(lines.indexOfLast { it.startsWith("ERROR:") }.coerceAtLeast(0))
+            .joinToString("\n") { withoutId(it, link).replace(URL, "").replace(ITEM) { found -> found.groupValues[1] } }
+        val lower = error.lowercase()
+        return when {
+            "drm protected" in lower -> Problem.DRM
+            "unsupported url" in lower || "no video formats found" in lower || "no media found" in lower || "there's no video" in lower ->
+                Problem.NO_VIDEO_ON_PAGE
+            "--cookies" in lower || "--username" in lower || "--video-password" in lower || "http error 401" in lower ||
+                "registered users" in lower || "login required" in lower || "log in" in lower || "logged in" in lower ->
+                Problem.NEEDS_ACCOUNT
+            "http error 404" in lower || "http error 410" in lower -> Problem.UNAVAILABLE
+            "anti-bot" in lower || "impersonat" in lower || "http error 403" in lower && "webpage" in lower -> Problem.SITE_BLOCKED
+            "http error 5" in lower -> Problem.SERVER_STOPPED
+            else -> known(error)
+        }
     }
 
     private fun known(raw: String?): Problem? {

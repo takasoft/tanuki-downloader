@@ -27,6 +27,15 @@ class EntryDetailsTest {
         assertNull(EntryDetails.artist(playlist))
     }
 
+    /** Entries from the first release don't know how they were added. */
+    @Test fun everyEntrySaysWhichSiteItIsFrom() {
+        fun origin(item: DownloadItem) = EntryDetails.origin(item, FileWords.english)
+        for (source in listOf(null, LinkSource.SHARED, LinkSource.PASTED, LinkSource.SEARCH)) assertEquals(listOf("youtube.com"), origin(waiting.copy(source = source)))
+        assertEquals(listOf("youtube.com", "From video"), origin(waiting.copy(source = LinkSource.CONVERTED)))
+        assertEquals(listOf("youtube.com"), origin(waiting.copy(url = "https://music.youtube.com/playlist?list=PL1", itemCount = 3)))
+        assertEquals(listOf("videos.example"), origin(waiting.copy(url = "https://www.videos.example/a")))
+    }
+
     @Test fun resolutionsUseTheNameYouTubeGivesThem() {
         val names = mapOf("640 × 360" to "360p", "854 × 480" to "480p", "426 × 240" to "240p", "1920 × 1080" to "1080p",
             "1920 × 800" to "1080p", "1440 × 1080" to "1080p", "1080 × 1920" to "1080p", "unknown" to "unknown")

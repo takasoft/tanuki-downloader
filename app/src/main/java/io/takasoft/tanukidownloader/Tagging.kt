@@ -173,13 +173,13 @@ internal object SongNames {
      *
      * A page title is only split when it is one: yt-dlp also writes real song titles, such as
      * `Song - Remastered`, when YouTube knows them. Those come with an album, or differ from the page
-     * title, which the file is named after.
+     * title, which the file is named after. Titles from other sites than YouTube can be anything, so those stay whole.
      */
     fun edits(tags: Map<String, String>, videoName: String, source: DownloadSource, grouping: String?): TagEdits {
         val title = tags["title"]
         val named = letters(videoName.substringBeforeLast(" ["))
         val pageTitle = title?.takeIf { named.isNotEmpty() && letters(it).startsWith(named) }
-        val songKnown = source.title != null || tags["album"] != null && source.album == null
+        val songKnown = source.title != null || LinkParser.site(source.url) != null || tags["album"] != null && source.album == null
         val guess = if (songKnown || pageTitle == null) null else artistAndTitle.find(pageTitle)?.groupValues
         return TagEdits(
             title = source.title ?: guess?.get(2),

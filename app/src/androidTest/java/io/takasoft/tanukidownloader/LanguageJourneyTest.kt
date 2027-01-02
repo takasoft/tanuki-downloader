@@ -2,6 +2,9 @@ package io.takasoft.tanukidownloader
 
 import android.app.UiAutomation
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
@@ -206,7 +209,7 @@ class LanguageJourneyTest : Journey() {
         look("main")
 
         // Several links at once, of which none can be used.
-        ui.pasteLink("https://example.com/1 https://www.youtube.com/playlist?list=PL1")
+        ui.pasteLink("https://me:word@videos.example/1 https://www.youtube.com/playlist?list=PL1")
         seek(Regex("^" + Regex.escape(text(R.string.batch_none))))
         seek(text(R.string.copy_error_details))
         look("skipped-links")
@@ -225,6 +228,42 @@ class LanguageJourneyTest : Journey() {
         seek(text(R.string.cancel))
         look("preview-choices")
         press(text(R.string.cancel))
+        toTop()
+
+        // Another site: a page without a video, and a clip from its preview to the saved file.
+        server.clipPage("/words", "$tag Words")
+        ui.pasteLink("https://videos.example/words")
+        seek(text(R.string.error_no_video_on_page), timeoutMs = 150_000)
+        toTop()
+        look("no-video")
+        press(text(R.string.cancel))
+        toTop()
+        val scene = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { picture ->
+            val canvas = Canvas(picture)
+            canvas.drawColor(Color.rgb(250, 205, 130))
+            canvas.drawCircle(900f, 230f, 110f, Paint().apply { color = Color.rgb(235, 105, 60) })
+            canvas.drawOval(-200f, 430f, 800f, 1000f, Paint().apply { color = Color.rgb(70, 120, 110) })
+            canvas.drawOval(500f, 490f, 1600f, 1000f, Paint().apply { color = Color.rgb(45, 90, 95) })
+        }
+        val still = File(work, "scene.png").apply { writeBytes(scene.encoded()) }
+        val clip = File(work, "scene.mp4")
+        Fixtures.ffmpeg(context, work, "-loop", "1", "-framerate", "6", "-i", still.absolutePath, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+            "-t", "95", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", clip.absolutePath)
+        server.serve("/scene.png", FixtureServer.Response.bytes(still.readBytes(), "image/png"))
+        server.serve("/scene.mp4", FixtureServer.Response.file(clip, "video/mp4"))
+        server.clipPage("/clips/evening", "$tag Evening in the Hills", "/scene.mp4", picture = server.url("/scene.png"))
+        val clipLink = "https://videos.example/clips/evening"
+        created += MediaKind.VIDEO to LinkParser.itemId(clipLink)!!
+        ui.pasteLink(clipLink)
+        seek("$tag Evening in the Hills", timeoutMs = 150_000)
+        ui.waitUntilGone(text(R.string.loading_details))
+        toTop()
+        look("other-site")
+        press(text(R.string.download_video))
+        awaitSaved(MediaKind.VIDEO, LinkParser.itemId(clipLink)!!)
+        seek("$tag Evening in the Hills")
+        seek(text(R.string.convert_to_audio))
+        look("other-site-saved")
         toTop()
 
         val listed = List(6) { Fixtures.videoId() }

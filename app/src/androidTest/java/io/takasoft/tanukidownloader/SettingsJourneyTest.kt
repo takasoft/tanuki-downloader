@@ -190,7 +190,7 @@ class SettingsJourneyTest : Journey() {
         ui.enterText("Music subfolder", "Not Saved")
         share("https://youtu.be/$id")
         ui.waitFor("the shared link's entry on screen") {
-            Unit.takeIf { ui.nodes().any { it.isVisibleToUser && it.text?.startsWith("Shared link") == true } }
+            Unit.takeIf { ui.nodes().any { it.isVisibleToUser && it.text?.startsWith("youtube.com") == true } }
         }
         assertEquals("Music/TanukiDownloader", awaitSaved(MediaKind.AUDIO, id).location)
 
@@ -223,7 +223,7 @@ class SettingsJourneyTest : Journey() {
         openSettings()
         context.startActivity(Intent(MainActivity.SHOW_QUEUE).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         ui.waitFor("the queue on screen") {
-            Unit.takeIf { ui.nodes().any { it.isVisibleToUser && it.text?.startsWith("Shared link") == true } }
+            Unit.takeIf { ui.nodes().any { it.isVisibleToUser && it.text?.startsWith("youtube.com") == true } }
         }
     }
 

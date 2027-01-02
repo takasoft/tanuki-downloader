@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                     onConvert = vm::convertToAudio,
                                     onDownloadPreview = vm::downloadPreview,
                                     onDismissLinkPreview = vm::dismissLinkPreview,
+                                    onThumbnailFailed = vm::thumbnailFailed,
                                     errorReport = vm::errorReport,
                                     banner = update.banner?.let { release ->
                                         {
@@ -351,7 +352,8 @@ class MainActivity : ComponentActivity() {
             }
             YouTubeSearch.ACTION_USE_LINK -> {
                 val page = intent.data?.takeIf { it.scheme == "https" || it.scheme == "http" }
-                when (val link = LinkParser.parse(page?.toString())) {
+                // The search is YouTube's, so any other page there, such as its cookie notice, isn't a pick.
+                when (val link = page?.toString().takeIf { it != null && LinkParser.site(it) == null }.let(LinkParser::parse)) {
                     is LinkResult.Valid -> {
                         // Picked inside the app's own search, so it follows the search-links setting.
                         vm.useLink(link.url)
@@ -425,7 +427,7 @@ internal fun DownloaderScreen(
     live: () -> UiState,
     scroll: LazyListState,
     /** Keyboard edits. `composing` is true while the keyboard is still converting part of the text. */
-    onUrlChange: (text: String, composing: Boolean) -> Unit,
+    onUrlChange: (text: String, composing: Boolean, before: LinkInput.Before) -> Unit,
     onSearch: (String) -> Unit,
     onKind: (MediaKind) -> Unit,
     onVideoQuality: (VideoQuality) -> Unit,
@@ -447,6 +449,7 @@ internal fun DownloaderScreen(
     onConvert: (String) -> Unit = {},
     onDownloadPreview: () -> Unit = {},
     onDismissLinkPreview: () -> Unit = {},
+    onThumbnailFailed: (url: String) -> Unit = {},
     errorReport: ErrorReporter = { message, detail, link, format, step, failedAt ->
         ErrorMessages.report(message, detail, link, format, step, BuildConfig.VERSION_NAME, null, failedAt)
     },
@@ -486,7 +489,8 @@ internal fun DownloaderScreen(
                             if (next.composition == null && LinkInput.pressedEnter(linkField.value.text, next.text)) {
                                 primary()
                             } else {
-                                linkField.edit(next, { live().url }) { onUrlChange(it.text, it.composition != null) }
+                                val before = linkField.value.let { LinkInput.Before(it.selection.min, it.selection.max, it.composition != null) }
+                                linkField.edit(next, { live().url }) { onUrlChange(it.text, it.composition != null, before) }
                             }
                         },
                         label = { Text(stringResource(R.string.link_box)) },
@@ -530,9 +534,9 @@ internal fun DownloaderScreen(
                 state.preview?.let { preview ->
                     val queued = state.downloads.any {
                         !it.finished && it.kind == state.kind && it.itemCount == 1 &&
-                            LinkParser.videoId(it.url) == preview.videoId
+                            LinkParser.itemId(it.url) == preview.videoId
                     }
-                    LinkPreviewCard(preview, state.kind, queued) { problem, detail ->
+                    LinkPreviewCard(preview, state.kind, queued, onThumbnailFailed) { problem, detail ->
                         errorReport(english.text(problem), detail, preview.url, reportFormat(state.kind, state.videoQuality),
                             FailedStep.INFO, null)
                     }
